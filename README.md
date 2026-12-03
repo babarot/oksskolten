@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://assets.babarot.dev/files/2026/03/aeeb41766d888243.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://assets.babarot.dev/files/2026/03/c11e0ce04f0d06e6.png">
-    <img alt="Inbox" src="https://assets.babarot.dev/files/2026/03/c11e0ce04f0d06e6.png" alt="Oksskolten — The AI-native RSS reader">
+    <source media="(prefers-color-scheme: dark)" srcset="https://gazo.dev/assets/78f8d0f6-3f9b-4c86-9b0c-654cf4cb4da1.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://gazo.dev/assets/ee6e5ad1-5053-455d-a9ed-49c350d437dd.png">
+    <img alt="Inbox" src="https://gazo.dev/assets/ee6e5ad1-5053-455d-a9ed-49c350d437dd.png" alt="Oksskolten — The AI-native RSS reader">
   </picture>
 </p>
 <!--
