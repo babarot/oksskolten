@@ -5,5 +5,5 @@
 	vPrefix = true
 	versionFile = package.json
 	changelog = true
-	majorLabels = kind/breaking-change
-	minorLabels = kind/feature,kind/deprecation
+	majorLabels = tagpr:major
+	minorLabels = kind/breaking-change,kind/feature,kind/deprecation
