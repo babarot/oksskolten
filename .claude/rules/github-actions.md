@@ -17,22 +17,14 @@ Pin third-party actions to full-length commit SHAs to mitigate supply chain atta
 PINACT_MIN_AGE=7 pinact run -u
 ```
 
-## ghalint — security policy linter
+## jactionlint — workflow linter
 
-[github.com/suzuki-shunsuke/ghalint](https://github.com/suzuki-shunsuke/ghalint)
+[github.com/jdx/jactionlint](https://github.com/jdx/jactionlint)
 
-Enforces security best practices: explicit `permissions` on every job, `timeout-minutes`, `persist-credentials: false` on checkout steps, and scoped secrets. Legitimate exceptions go in `.ghalint.yaml` with a comment explaining why.
+Runs the checks of actionlint (syntax, expression types, shellcheck) plus security and policy rules: explicit `permissions` on every job, `timeout-minutes`, credentials left in the checkout, SHA pins, script injection and cache poisoning. It reads `.github/jactionlint.yaml`, which babarot/github-config syncs, and the jactionlint workflow runs the same check on every pull request. Legitimate exceptions get `# jactionlint ignore=<rule>` on the line above, with a comment explaining why.
 
-```bash
-ghalint run
-```
-
-## actionlint — workflow linter
-
-[github.com/rhysd/actionlint](https://github.com/rhysd/actionlint)
-
-Catches syntax errors, type mismatches, and shellcheck issues in workflow files.
+Run the version that the jactionlint workflow pins:
 
 ```bash
-actionlint .github/workflows/*.yaml
+mise x "github:jdx/jactionlint@$(grep -o 'jactionlint@[0-9.]*' .github/workflows/jactionlint.yaml | cut -d@ -f2)" -- jactionlint
 ```
