@@ -1,6 +1,9 @@
 name: Coverage Badge
 
 on:
+  # The job runs only for a push to main of this repository (see its if:) and
+  # checks the percentages it reads from the artifacts before using them
+  # jactionlint ignore=dangerous-triggers
   workflow_run:
     workflows: [Test]
     types: [completed]
@@ -11,7 +14,12 @@ jobs:
     name: Update Coverage Badges
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.event.workflow_run.conclusion == 'success'
+    # The branches filter above matches a pull request from a fork whose branch
+    # is named main too; only a push to main here produces trusted artifacts
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     permissions:
       actions: read
     steps:
@@ -46,13 +54,20 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # The percentages come from artifacts, so they go to the next steps as
+      # outputs and only when they are numbers, never through $GITHUB_ENV
       - name: Extract coverage percentages
+        id: pct
         if: steps.check.outputs.skip != 'true'
         run: |
-          SERVER_PCT=$(jq '.total.lines.pct' artifacts/server/coverage-summary.json)
-          CLIENT_PCT=$(jq '.total.lines.pct' artifacts/client/coverage-summary.json)
-          echo "SERVER_PCT=$SERVER_PCT" >> "$GITHUB_ENV"
-          echo "CLIENT_PCT=$CLIENT_PCT" >> "$GITHUB_ENV"
+          for side in server client; do
+            pct=$(jq -r '.total.lines.pct' "artifacts/${side}/coverage-summary.json")
+            if ! [[ "$pct" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+              echo "::error::${side} coverage is not a number: ${pct}"
+              exit 1
+            fi
+            echo "${side}=${pct}" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Update server coverage badge
         if: steps.check.outputs.skip != 'true'
@@ -62,8 +77,8 @@ jobs:
           gistID: 7de3479899077c477335584e14d51adc
           filename: oksskolten-server-coverage.json
           label: server coverage
-          message: ${{ env.SERVER_PCT }}%
-          valColorRange: ${{ env.SERVER_PCT }}
+          message: ${{ steps.pct.outputs.server }}%
+          valColorRange: ${{ steps.pct.outputs.server }}
           minColorRange: 0
           maxColorRange: 100
 
@@ -75,7 +90,7 @@ jobs:
           gistID: 7de3479899077c477335584e14d51adc
           filename: oksskolten-client-coverage.json
           label: client coverage
-          message: ${{ env.CLIENT_PCT }}%
-          valColorRange: ${{ env.CLIENT_PCT }}
+          message: ${{ steps.pct.outputs.client }}%
+          valColorRange: ${{ steps.pct.outputs.client }}
           minColorRange: 0
           maxColorRange: 100
