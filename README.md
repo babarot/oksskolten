@@ -187,6 +187,12 @@ See [`.env.example`](.env.example) for available environment variables. AI provi
 
 Runs anywhere Docker runs — a home NAS, a Raspberry Pi, or a cloud VM.
 
+### One-click deploy
+
+[![Deploy to ZopDay](https://zop.dev/deploytozopday-inkhard.svg)](https://zop.dev/zopday/app/deploy?image=ghcr.io/babarot/oksskolten:latest&port=3000&name=oksskolten&env=DATABASE_URL%3Dfile%3A%2Fdata%2Frss.db&utm_source=github&utm_medium=one_click&utm_content=oksskolten)
+
+Deploys the pre-built GHCR image with SQLite on `/data`. Meilisearch, RSS Bridge and FlareSolverr are optional and can be added later.
+
 ### Using pre-built images
 
 Pre-built multi-architecture Docker images (amd64/arm64) are published to GHCR on every release:
