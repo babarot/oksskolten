@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.5.2](https://github.com/babarot/oksskolten/compare/v0.5.1...v0.5.2) - 2026-12-15
+### Others
+- fix(deps): bump vite to 6.4.6 (CVE-2026-140097) by @pju-hoge in https://github.com/babarot/oksskolten/pull/153
+- fix(translate): force LLM to output only the target language by @pju-hoge in https://github.com/babarot/oksskolten/pull/111
+- fix: Incorrectly parsed HTTP code in i18n by @Jencansee in https://github.com/babarot/oksskolten/pull/104
+- Use content:encoded as the RSS excerpt by @jayhemnani9910 in https://github.com/babarot/oksskolten/pull/136
+
 ## [v0.5.1](https://github.com/babarot/oksskolten/compare/v0.5.0...v0.5.1) - 2026-12-05
 ### Bug fixes
 - fix(fetcher): refresh stale garbage-extracted articles from current RSS by @babarot in https://github.com/babarot/oksskolten/pull/85
