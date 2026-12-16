@@ -6,8 +6,7 @@ import fastifyStatic from '@fastify/static'
 import jwt from '@fastify/jwt'
 import rateLimit from '@fastify/rate-limit'
 import multipart from '@fastify/multipart'
-import cron, { type ScheduledTask } from 'node-cron'
-import { runMigrations, getSetting, upsertSetting, getOrCreateJwtSecret, ensureClipFeed, recalculateScores, purgeExpiredArticles, shrinkMemory } from './db.js'
+import { runMigrations, getSetting, upsertSetting, getOrCreateJwtSecret, ensureClipFeed } from './db.js'
 import { logger } from './logger.js'
 import { findProjectRoot } from './paths.js'
 
@@ -18,8 +17,8 @@ import { registerChatApi } from './chatRoutes.js'
 import { authRoutes } from './authRoutes.js'
 import { passkeyRoutes } from './passkeyRoutes.js'
 import { oauthRoutes } from './oauthRoutes.js'
-import { fetchAllFeeds } from './fetcher.js'
-import { ensureSearchIndex, rebuildSearchIndex, isSearchReady, syncAllScoredArticlesToSearch } from './search/sync.js'
+import { ensureSearchIndex, isSearchReady } from './search/sync.js'
+import { registerCronJobs } from './cron.js'
 
 // --- Startup guards ---
 if (process.env.AUTH_DISABLED === '1' && process.env.NODE_ENV !== 'development') {
@@ -155,49 +154,7 @@ if (fs.existsSync(distDir)) {
 }
 
 // --- Cron ---
-const cronTasks: ScheduledTask[] = []
-let activeFetchPromise: Promise<void> | null = null
-
-const CRON_SCHEDULE = process.env.CRON_SCHEDULE || '*/5 * * * *'
-cronTasks.push(cron.schedule(CRON_SCHEDULE, async () => {
-  log.info('[cron] Feed fetch triggered')
-  const p = (async () => {
-    try {
-      await fetchAllFeeds()
-    } catch (err) {
-      log.error('[cron] Feed fetch error:', err)
-    }
-  })()
-  activeFetchPromise = p
-  await p
-  activeFetchPromise = null
-}))
-
-// --- Score recalculation ---
-// Decoupled from feed fetch so the schedule can be tuned independently.
-// Default matches the original 5-minute interval; set SCORE_RECALC_SCHEDULE
-// to e.g. '0 3 * * *' (daily at 3 AM) if the event-driven path covers all
-// engagement actions and only time-decay refresh is needed.
-const SCORE_RECALC_SCHEDULE = process.env.SCORE_RECALC_SCHEDULE || '*/5 * * * *'
-cronTasks.push(cron.schedule(SCORE_RECALC_SCHEDULE, async () => {
-  try {
-    const { updated } = recalculateScores()
-    log.info(`[cron] Scores recalculated: ${updated} articles`)
-    if (updated > 0) {
-      const synced = await syncAllScoredArticlesToSearch()
-      log.info(`[cron] Score sync to search: ${synced} articles`)
-    }
-  } catch (err) {
-    log.error('[cron] Score recalculation error:', err)
-  }
-}))
-
-// --- SQLite memory shrink ---
-// Periodic shrink_memory + wal_checkpoint to prevent libsql native heap accumulation.
-const SHRINK_MEM_SCHEDULE = process.env.SHRINK_MEM_SCHEDULE || '*/5 * * * *'
-cronTasks.push(cron.schedule(SHRINK_MEM_SCHEDULE, () => {
-  shrinkMemory()
-}))
+const cronJobs = registerCronJobs()
 
 // --- Search index ---
 // Non-blocking: ensure the search index is ready in the background. Search
@@ -217,56 +174,8 @@ void (async () => {
       log.error(`[search] Index ensure attempt failed (next retry in ${retries[retries.indexOf(delay) + 1] ?? 'none'}ms):`, err)
     }
   }
-  log.error('[search] All initial ensure attempts failed, will retry on next 6h cron')
+  log.error('[search] All initial ensure attempts failed, will retry on the next scheduled rebuild')
 })()
-
-cronTasks.push(cron.schedule('0 */6 * * *', async () => {
-  log.info('[cron] Search index rebuild triggered')
-  try {
-    await rebuildSearchIndex()
-  } catch (err) {
-    log.error('[cron] Search index rebuild error:', err)
-  }
-}))
-
-// --- Retention policy ---
-// Daily cleanup of old articles based on user-configured retention settings.
-const RETENTION_SCHEDULE = process.env.RETENTION_SCHEDULE || '0 4 * * *'
-
-cronTasks.push(cron.schedule(RETENTION_SCHEDULE, () => {
-  const enabled = getSetting('retention.enabled')
-  if (enabled !== 'on') return
-
-  const readDays = Number(getSetting('retention.read_days'))
-  const unreadDays = Number(getSetting('retention.unread_days'))
-  if (isNaN(readDays) || isNaN(unreadDays) || readDays < 1 || unreadDays < 1) return
-
-  try {
-    const { purged } = purgeExpiredArticles(readDays, unreadDays)
-    log.info(`[cron] Retention purge: ${purged} articles`)
-
-    if (purged > 0) {
-      // Checkpoint WAL to reclaim space
-      try {
-        getDb().exec('PRAGMA wal_checkpoint(TRUNCATE)')
-      } catch {
-        // non-critical
-      }
-
-      // Weekly VACUUM on Sundays when articles were purged
-      if (new Date().getDay() === 0) {
-        try {
-          getDb().exec('VACUUM')
-          log.info('[cron] Weekly VACUUM completed')
-        } catch (err) {
-          log.error('[cron] VACUUM error:', err)
-        }
-      }
-    }
-  } catch (err) {
-    log.error('[cron] Retention purge error:', err)
-  }
-}))
 
 // --- Graceful shutdown ---
 const SHUTDOWN_TIMEOUT_MS = 8_000 // Docker sends SIGKILL after 10s by default
@@ -279,16 +188,17 @@ async function shutdown(signal: string) {
   app.log.info(`${signal} received, shutting down gracefully…`)
 
   // 1. Stop cron — prevent new jobs from starting
-  for (const task of cronTasks) task.stop()
+  for (const task of cronJobs.tasks) task.stop()
 
   // 2. Close Fastify — stop accepting new requests, finish in-flight ones
   await app.close()
 
   // 3. Wait for active feed fetch to finish (with timeout)
-  if (activeFetchPromise) {
+  const activeFetch = cronJobs.activeFetch()
+  if (activeFetch) {
     app.log.info('Waiting for active feed fetch to complete…')
     await Promise.race([
-      activeFetchPromise,
+      activeFetch,
       new Promise(resolve => setTimeout(resolve, SHUTDOWN_TIMEOUT_MS)),
     ])
   }

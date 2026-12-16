@@ -1,0 +1,57 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const { mockSchedule } = vi.hoisted(() => ({
+  mockSchedule: vi.fn(() => ({ stop: vi.fn() })),
+}))
+
+vi.mock('node-cron', () => ({ default: { schedule: mockSchedule } }))
+vi.mock('./db.js', () => ({
+  getSetting: vi.fn(),
+  recalculateScores: vi.fn(() => ({ updated: 0 })),
+  purgeExpiredArticles: vi.fn(() => ({ purged: 0 })),
+  shrinkMemory: vi.fn(),
+}))
+vi.mock('./db/connection.js', () => ({ getDb: vi.fn() }))
+vi.mock('./fetcher.js', () => ({ fetchAllFeeds: vi.fn() }))
+vi.mock('./search/sync.js', () => ({
+  rebuildSearchIndex: vi.fn(),
+  syncAllScoredArticlesToSearch: vi.fn(),
+}))
+
+import { registerCronJobs } from './cron.js'
+
+describe('registerCronJobs', () => {
+  beforeEach(() => {
+    mockSchedule.mockClear()
+  })
+
+  it('registers every job when CRON_ENABLED is not set', () => {
+    const jobs = registerCronJobs({})
+    expect(mockSchedule).toHaveBeenCalledTimes(5)
+    expect(jobs.tasks).toHaveLength(5)
+    expect(jobs.activeFetch()).toBeNull()
+  })
+
+  it('registers every job when CRON_ENABLED=true', () => {
+    registerCronJobs({ CRON_ENABLED: 'true' })
+    expect(mockSchedule).toHaveBeenCalledTimes(5)
+  })
+
+  it('registers no job when CRON_ENABLED=false', () => {
+    const jobs = registerCronJobs({ CRON_ENABLED: 'false' })
+    expect(mockSchedule).not.toHaveBeenCalled()
+    expect(jobs.tasks).toHaveLength(0)
+    expect(jobs.activeFetch()).toBeNull()
+  })
+
+  it('uses the schedules from the environment', () => {
+    registerCronJobs({
+      CRON_SCHEDULE: '*/10 * * * *',
+      SCORE_RECALC_SCHEDULE: '0 3 * * *',
+      SHRINK_MEM_SCHEDULE: '*/15 * * * *',
+      RETENTION_SCHEDULE: '0 5 * * *',
+    })
+    const schedules = mockSchedule.mock.calls.map((call) => (call as unknown[])[0])
+    expect(schedules).toEqual(['*/10 * * * *', '0 3 * * *', '*/15 * * * *', '0 */6 * * *', '0 5 * * *'])
+  })
+})
