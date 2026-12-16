@@ -127,3 +127,45 @@ run = '''
 description = "Copy the prod database without its secrets, as the template for dev environments"
 usage = 'flag "--source <path>" help="rss.db to copy (default: data-prod/rss.db in the registered prod folder)"'
 run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts template {% if usage.source %}--source "{{usage.source}}"{% endif %}'
+
+[tasks."dev:new"]
+description = "Create a worktree on a new branch and start its dev environment"
+usage = '''
+arg "<name>" help="Name of the worktree, the environment and the end of the branch name"
+flag "--fresh" help="Start from an empty database with the demo seed instead of the template"
+flag "--cron" help="Run the scheduled jobs (feed fetching and the like)"
+'''
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts new "{{usage.name}}" {% if usage.fresh %}--fresh{% endif %} {% if usage.cron %}--cron{% endif %}'
+
+[tasks."dev:up"]
+description = "Start the dev environment of this worktree"
+usage = '''
+flag "--name <name>" help="Environment name (default: the worktree folder's name)"
+flag "--fresh" help="When there is no database yet, start from an empty one with the demo seed"
+flag "--cron" help="Run the scheduled jobs (feed fetching and the like)"
+flag "--build" help="Rebuild the dev image"
+'''
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts up {% if usage.name %}--name "{{usage.name}}"{% endif %} {% if usage.fresh %}--fresh{% endif %} {% if usage.cron %}--cron{% endif %} {% if usage.build %}--build{% endif %}'
+
+[tasks."dev:down"]
+description = "Remove the dev environment of this worktree, keeping its database"
+usage = 'flag "--name <name>" help="Environment name (default: the name of the worktree folder)"'
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts down {% if usage.name %}--name "{{usage.name}}"{% endif %}'
+
+[tasks."dev:reset"]
+description = "Recreate the database of this worktree's dev environment and start it"
+usage = '''
+flag "--name <name>" help="Environment name (default: the worktree folder's name)"
+flag "--fresh" help="Start from an empty database with the demo seed instead of the template"
+flag "--cron" help="Run the scheduled jobs (feed fetching and the like)"
+flag "--build" help="Rebuild the dev image"
+'''
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts reset {% if usage.name %}--name "{{usage.name}}"{% endif %} {% if usage.fresh %}--fresh{% endif %} {% if usage.cron %}--cron{% endif %} {% if usage.build %}--build{% endif %}'
+
+[tasks."dev:ls"]
+description = "List the dev environments"
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts ls'
+
+[tasks."dev:prune"]
+description = "Remove dev environments whose worktree is gone"
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts prune'

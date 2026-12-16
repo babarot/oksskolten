@@ -1,0 +1,52 @@
+# What the per-worktree dev environments (compose.dev.yaml) share. Only one runs; `mise run dev:up`
+# starts it when it is not running.
+#
+#   traefik       sends http://<name>.oksskolten.localhost:<port> to that environment's frontend. It reads
+#                 the labels of the containers, so a new environment needs no change here
+#   rss-bridge    no state, so one serves every environment
+#   flaresolverr  no state, and heavy (a headless browser)
+#
+# Project names, networks and container names are global to the Docker host, so they all start with
+# oksskolten-dev. Nothing here is shared with prod (oksskolten-prod) or with `docker compose up`.
+name: oksskolten-dev-shared
+
+services:
+  traefik:
+    image: traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+    command:
+      - --providers.docker=true
+      # Only containers labeled for this traefik: the frontends of the dev environments
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.constraints=Label(`oksskolten.dev`, `true`)
+      # The frontends are on two networks; this is the one traefik can reach
+      - --providers.docker.network=oksskolten-dev
+      - --entrypoints.web.address=:8100
+    ports:
+      # *.localhost points at this machine, so nothing is opened to the network
+      - "127.0.0.1:${OKSSKOLTEN_DEV_PORT:-8100}:8100"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - oksskolten-dev
+    restart: unless-stopped
+
+  rss-bridge:
+    build: docker/rss-bridge
+    # The servers of the environments reach it by this name
+    container_name: oksskolten-dev-rss-bridge
+    networks:
+      - oksskolten-dev
+    restart: unless-stopped
+
+  flaresolverr:
+    build: docker/flaresolverr
+    container_name: oksskolten-dev-flaresolverr
+    environment:
+      LOG_LEVEL: info
+    networks:
+      - oksskolten-dev
+    restart: unless-stopped
+
+networks:
+  oksskolten-dev:
+    name: oksskolten-dev

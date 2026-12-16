@@ -1,0 +1,107 @@
+# A dev environment: one per worktree, running that worktree's code at
+# http://<name>.oksskolten.localhost:<port>. Start it with `mise run dev:up`, which passes the values
+# below through an env file of its own, so the worktree's .env is not used for them.
+#
+#   OKSSKOLTEN_DEV_NAME       the environment's name; also the project name (oksskolten-dev-<name>)
+#   OKSSKOLTEN_DEV_IMAGE_TAG  the dev image, tagged by a hash of the files that decide its dependencies
+#   OKSSKOLTEN_DEV_CRON       true or false, passed to the server as CRON_ENABLED
+#
+# The database is ./.dev/data/rss.db: a copy of the template made by `mise run dev:template`, or a
+# new one when there is no template. Nothing here reaches prod's data.
+#
+# Every environment has the same service names. Only the default network of the environment resolves
+# them; frontend and server also join the shared network oksskolten-dev (traefik, rss-bridge,
+# flaresolverr), where the bare name "server" would match every environment's server. So the frontend
+# reaches its server by a name that includes the environment's name.
+name: oksskolten-dev-${OKSSKOLTEN_DEV_NAME:?run with mise run dev:up}
+
+services:
+  server:
+    image: oksskolten-dev:${OKSSKOLTEN_DEV_IMAGE_TAG:?run with mise run dev:up}
+    # Not npm run dev:server, which loads .env
+    command: ["/app/node_modules/.bin/tsx", "watch", "server/index.ts"]
+    environment:
+      NODE_ENV: development
+      AUTH_DISABLED: "1"
+      CRON_ENABLED: ${OKSSKOLTEN_DEV_CRON:-false}
+      PORT: "3000"
+      DATA_DIR: /data
+      DATABASE_URL: file:/data/rss.db
+      MEILI_URL: http://meilisearch:7700
+      RSS_BRIDGE_URL: http://oksskolten-dev-rss-bridge:80
+      FLARESOLVERR_URL: http://oksskolten-dev-flaresolverr:8191
+      FLARESOLVERR_CONCURRENCY: "0"
+      FETCH_CONCURRENCY: "5"
+      PARSE_MAX_THREADS: "2"
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      VLLM_BASE_URL: http://host.docker.internal:8000
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - ./.dev/data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    depends_on:
+      meilisearch:
+        condition: service_healthy
+    networks:
+      default:
+        aliases:
+          - ${OKSSKOLTEN_DEV_NAME}-server
+      oksskolten-dev: {}
+
+  frontend:
+    image: oksskolten-dev:${OKSSKOLTEN_DEV_IMAGE_TAG}
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    environment:
+      # These win over a VITE_* value in the worktree's .env
+      VITE_PORT: "5173"
+      VITE_API_PROXY_TARGET: http://${OKSSKOLTEN_DEV_NAME}-server:3000
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+    depends_on:
+      server:
+        condition: service_healthy
+    # A list, not a mapping: compose substitutes variables in values only, and the names of the router
+    # and the service must include the environment's name to be unique in traefik
+    labels:
+      - oksskolten.dev=true
+      - traefik.enable=true
+      - traefik.http.routers.oksskolten-dev-${OKSSKOLTEN_DEV_NAME}.rule=Host(`${OKSSKOLTEN_DEV_NAME}.oksskolten.localhost`)
+      - traefik.http.routers.oksskolten-dev-${OKSSKOLTEN_DEV_NAME}.entrypoints=web
+      - traefik.http.routers.oksskolten-dev-${OKSSKOLTEN_DEV_NAME}.service=oksskolten-dev-${OKSSKOLTEN_DEV_NAME}
+      - traefik.http.services.oksskolten-dev-${OKSSKOLTEN_DEV_NAME}.loadbalancer.server.port=5173
+    networks:
+      default: {}
+      oksskolten-dev: {}
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.13.3@sha256:bed3fb650e62da53145777204891159242f6ea4ce69e215b36223af4aa64a0ae
+    environment:
+      MEILI_DB_PATH: /meili_data
+      MEILI_LOG_LEVEL: WARN
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # The default network only: on the shared network the name would match other environments' too
+
+volumes:
+  meili_data:
+  node_modules:
+    labels:
+      # dev:up compares this with the current image tag and recreates the volume when they differ
+      oksskolten.dev.deps: ${OKSSKOLTEN_DEV_IMAGE_TAG}
+
+networks:
+  oksskolten-dev:
+    external: true
