@@ -10,13 +10,15 @@
 // that has no node_modules.
 
 import { backup, DatabaseSync } from 'node:sqlite'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { REGISTRATION, registeredProdFolder } from './lib/prod-folder.ts'
 
 const DEV_HOME = join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'oksskolten', 'dev')
 const TEMPLATE = join(DEV_HOME, 'template.db')
+const WORK_PREFIX = 'template-work-'
+const CLEANUP_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
 
 // --- What the template keeps ---
 
@@ -80,7 +82,8 @@ function log(message: string): void {
 }
 
 function tableNames(db: DatabaseSync): string[] {
-  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()
+  // GLOB, not LIKE: in LIKE "_" matches any character, which would also hide a table such as sqliteFoo
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*'").all()
   return rows.map((row) => String(row.name))
 }
 
@@ -186,15 +189,18 @@ async function template(args: string[]): Promise<void> {
   // The work directory holds a full copy of prod with every secret, so it is private and always removed.
   // It sits next to the template so the final rename stays on one filesystem.
   mkdirSync(DEV_HOME, { recursive: true })
-  const work = mkdtempSync(join(DEV_HOME, 'template-work-'))
+  // A run killed outright (SIGKILL) cannot clean up after itself; the next run does
+  for (const name of readdirSync(DEV_HOME)) {
+    if (name.startsWith(WORK_PREFIX)) rmSync(join(DEV_HOME, name), { recursive: true, force: true })
+  }
+  const work = mkdtempSync(join(DEV_HOME, WORK_PREFIX))
   chmodSync(work, 0o700)
   const cleanup = () => rmSync(work, { recursive: true, force: true })
   const onSignal = (signal: NodeJS.Signals) => {
     cleanup()
     process.kill(process.pid, signal)
   }
-  process.once('SIGINT', onSignal)
-  process.once('SIGTERM', onSignal)
+  for (const signal of CLEANUP_SIGNALS) process.once(signal, onSignal)
 
   try {
     log(`copying ${source}`)
@@ -219,6 +225,8 @@ async function template(args: string[]): Promise<void> {
 
     verify(join(work, 'template.db'), secrets)
     chmodSync(join(work, 'template.db'), 0o600)
+    // A WAL left by an earlier template would otherwise be replayed onto the new one
+    for (const suffix of ['-wal', '-shm']) rmSync(TEMPLATE + suffix, { force: true })
     renameSync(join(work, 'template.db'), TEMPLATE)
 
     const done = new DatabaseSync(TEMPLATE, { readOnly: true })
@@ -229,8 +237,7 @@ async function template(args: string[]): Promise<void> {
     }
   } finally {
     cleanup()
-    process.off('SIGINT', onSignal)
-    process.off('SIGTERM', onSignal)
+    for (const signal of CLEANUP_SIGNALS) process.off(signal, onSignal)
   }
 }
 
