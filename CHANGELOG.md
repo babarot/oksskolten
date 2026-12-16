@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.6.0](https://github.com/babarot/oksskolten/compare/v0.5.2...v0.6.0) - 2026-12-16
+### New Features
+- Add CRON_ENABLED to turn off scheduled jobs by @babarot in https://github.com/babarot/oksskolten/pull/155
+- Add dev:template to copy the prod database without secrets by @babarot in https://github.com/babarot/oksskolten/pull/158
+- Reorder categories by drag and drop by @pintaste in https://github.com/babarot/oksskolten/pull/105
+- Add a three-column split view for reading articles by @pintaste in https://github.com/babarot/oksskolten/pull/107
+### Bug fixes
+- Canonicalize article URLs so lookups survive slash and percent-encoding changes by @pju-hoge in https://github.com/babarot/oksskolten/pull/118
+- Recover scheduled jobs missed while the event loop is busy by @babarot in https://github.com/babarot/oksskolten/pull/161
+### Improvements
+- Move the Makefile tasks to mise by @babarot in https://github.com/babarot/oksskolten/pull/154
+
 ## [v0.5.2](https://github.com/babarot/oksskolten/compare/v0.5.1...v0.5.2) - 2026-12-15
 ### Others
 - fix(deps): bump vite to 6.4.6 (CVE-2026-140097) by @pju-hoge in https://github.com/babarot/oksskolten/pull/153
