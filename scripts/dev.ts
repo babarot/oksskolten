@@ -353,7 +353,21 @@ function compose(env: Env, args: string[], cron = false): void {
 function resolveEnv(args: string[]): Env {
   const folder = envFolder()
   const name = envName(args, folder)
-  return { folder, name, tag: imageTag(folder), project: PROJECT_PREFIX + name }
+  const project = PROJECT_PREFIX + name
+  // An environment belongs to the worktree it was started in. Without this, --name or two worktree
+  // folders of the same name would let one worktree take over or remove another's environment.
+  const { ok, out } = capture('docker', [
+    'ps', '-a', '--filter', `label=com.docker.compose.project=${project}`,
+    '--format', '{{.Label "com.docker.compose.project.working_dir"}}',
+  ], folder)
+  if (!ok) fail('docker ps failed')
+  for (const owner of new Set(out.split('\n').filter(Boolean))) {
+    const same = existsSync(owner) ? realpathSync(owner) === folder : false
+    if (!same) {
+      fail(`${project} belongs to ${owner}; run the task there, or use another --name here (dev:prune removes it once that worktree is gone)`)
+    }
+  }
+  return { folder, name, tag: imageTag(folder), project }
 }
 
 function lstatExists(path: string): boolean {
@@ -394,6 +408,8 @@ function prepareData(folder: string, fresh: boolean): string {
     if (lstatExists(db + suffix) && lstatSync(db + suffix).isSymbolicLink()) fail(`${db}${suffix} is a link; it must be a plain file`)
   }
   if (existsSync(db)) return 'the existing .dev/data/rss.db'
+  // A WAL left from a removed database would be replayed onto the new one
+  for (const suffix of ['-wal', '-shm']) rmSync(db + suffix, { force: true })
   if (!fresh && existsSync(TEMPLATE)) {
     copyFileSync(TEMPLATE, db)
     chmodSync(db, 0o600)

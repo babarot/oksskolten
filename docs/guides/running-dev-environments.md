@@ -62,6 +62,6 @@ http://<name>.oksskolten.localhost:8100
 - `compose.dev-shared.yaml`: traefik, rss-bridge and flaresolverr, shared by every environment.
 - `compose.dev.yaml`: one environment. It mounts the worktree, so Vite and the server reload on changes. Authentication is off and the scheduled jobs (feed fetching and the like) do not run unless `--cron` is given.
 - The image is built from the `dev` stage of the `Dockerfile` and tagged by a hash of `package.json`, `package-lock.json` and `Dockerfile`, so worktrees with the same dependencies share it. When the dependencies change, `dev:up` builds a new image and recreates the environment's `node_modules`.
-- The worktree's `.env` is not read.
+- The server does not read the worktree's `.env`. Vite still loads it, but the variables it uses (`VITE_PORT`, `VITE_API_PROXY_TARGET`) are set by the environment, which wins.
 
 The tasks refuse to run in the production folder and in any folder that holds `data-prod/rss.db`, since the environment would mount it.
