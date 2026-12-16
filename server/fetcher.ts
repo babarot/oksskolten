@@ -294,7 +294,7 @@ export async function fetchSingleFeed(
   refreshStaleArticles(feed.id, rssResult.items)
 
   const tasks: ArticleTask[] = rssResult.items
-    .filter(item => !existing.has(item.url))
+    .filter(item => !existing.has(normalizeUrl(item.url)))
     .map(item => ({
       kind: 'new' as const,
       feed_id: feed.id,
@@ -393,7 +393,7 @@ export async function fetchAllFeeds(
           refreshStaleArticles(feed.id, rssResult.items)
 
           const newItems: ArticleTask[] = rssResult.items
-            .filter(item => !existing.has(item.url))
+            .filter(item => !existing.has(normalizeUrl(item.url)))
             .map(item => ({
               kind: 'new' as const,
               feed_id: feed.id,

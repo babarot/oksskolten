@@ -548,6 +548,33 @@ describe('fetchSingleFeed', () => {
     expect(fetchedUrls.filter((u: string) => u === 'https://example.com/existing')).toHaveLength(0)
   })
 
+  it('skips existing articles whose feed URL differs only in canonical form', async () => {
+    const feed = seedFeed()
+    // Stored canonically: single slash, uppercase percent-escape
+    insertArticle({
+      feed_id: feed.id,
+      title: 'Existing',
+      url: 'https://example.com/a/%E3%81%82',
+      published_at: '2024-01-01T00:00:00Z',
+    })
+
+    // The feed still emits the non-canonical form
+    const rawUrl = 'https://example.com//a/%e3%81%82'
+    const rssXml = rss20Xml('Test', [{ title: 'Existing', link: rawUrl }])
+    const html = articleHtml()
+
+    mockFetch.mockImplementation((url: string | URL) => {
+      const u = url.toString()
+      if (u === feed.rss_url) return Promise.resolve(mockResponse(rssXml, { headers: { 'content-type': 'application/rss+xml' } }))
+      return Promise.resolve(mockResponse(html))
+    })
+
+    await fetchSingleFeed(feed)
+
+    const fetchedUrls = mockFetch.mock.calls.map((c: unknown[]) => (c[0] as string).toString())
+    expect(fetchedUrls).not.toContain(rawUrl)
+  })
+
   it('extracts og:image', async () => {
     const feed = seedFeed()
     const rssXml = rss20Xml('Test', [{ title: 'OG', link: 'https://example.com/og' }])
