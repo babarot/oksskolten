@@ -7,3 +7,5 @@ data
 .claude
 .DS_Store
 *.zip
+.dev
+data-prod

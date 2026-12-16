@@ -183,6 +183,8 @@ On first startup with an empty database, sample feeds and articles are automatic
 
 See [`.env.example`](.env.example) for available environment variables. AI provider keys are configured through the Settings UI.
 
+To run one environment per git worktree side by side, each at `http://<name>.oksskolten.localhost:8100`, see [Running Dev Environments](docs/guides/running-dev-environments.md).
+
 ## Deployment
 
 Runs anywhere Docker runs — a home NAS, a Raspberry Pi, or a cloud VM.
