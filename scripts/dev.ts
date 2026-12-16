@@ -35,11 +35,30 @@ const CLEANUP_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
 
 // --- What the template keeps ---
 
-// Settings are kept only when listed here; everything else is removed. Listing what to keep rather than
-// what to remove means a secret added to settings later never reaches the template.
-const KEEP_SETTING_PREFIXES = ['appearance.', 'reading.', 'general.', 'profile.']
+// Settings are kept only when listed here, key by key; everything else is removed. Listing what to keep
+// rather than what to remove, and not whole prefixes, means a setting added later (a secret included)
+// never reaches the template until it is added here.
 const KEEP_SETTING_KEYS = new Set([
+  'appearance.color_theme',
+  'appearance.font_family',
+  'appearance.highlight_theme',
+  'appearance.list_layout',
+  'appearance.mascot',
   'custom_themes',
+  'general.language',
+  'profile.account_name',
+  'profile.avatar_seed',
+  'reading.article_open_mode',
+  'reading.auto_mark_read',
+  'reading.category_unread_only',
+  'reading.chat_position',
+  'reading.date_mode',
+  'reading.internal_links',
+  'reading.keybindings',
+  'reading.keyboard_navigation',
+  'reading.show_feed_activity',
+  'reading.show_thumbnails',
+  'reading.unread_indicator',
   'chat.provider',
   'chat.model',
   'summary.provider',
@@ -50,7 +69,7 @@ const KEEP_SETTING_KEYS = new Set([
 ])
 
 function keepSetting(key: string): boolean {
-  return KEEP_SETTING_KEYS.has(key) || KEEP_SETTING_PREFIXES.some((prefix) => key.startsWith(prefix))
+  return KEEP_SETTING_KEYS.has(key)
 }
 
 // Every table is classified. A table not listed stops the run, so a new table is looked at before it
