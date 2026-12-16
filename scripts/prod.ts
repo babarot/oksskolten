@@ -19,8 +19,11 @@ import { dirname, join, resolve } from 'node:path'
 
 const REGISTRATION = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'oksskolten', 'prod-dir')
 
+// GIT_DIR, GIT_WORK_TREE and the like would let git answer for another folder than the one the
+// task runs in, so they are dropped
 function git(...args: string[]): string {
-  return execFileSync('git', args, { encoding: 'utf8' }).trim()
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  return execFileSync('git', args, { encoding: 'utf8', env }).trim()
 }
 
 function fail(message: string): never {
@@ -28,8 +31,15 @@ function fail(message: string): never {
   process.exit(1)
 }
 
-function checkoutRoot(): string {
-  return realpathSync(git('rev-parse', '--show-toplevel'))
+// The folder the task runs in. mise runs tasks from the folder of mise.toml, and docker compose
+// resolves ./data-prod against it, so this is the folder the guard has to compare, not what git
+// reports as the top of the work tree.
+function taskFolder(): string {
+  const folder = realpathSync(process.cwd())
+  if (realpathSync(git('rev-parse', '--show-toplevel')) !== folder) {
+    fail(`run this from the top of the checkout (${folder} is not)`)
+  }
+  return folder
 }
 
 function isLinkedWorktree(): boolean {
@@ -48,7 +58,7 @@ function init(force: boolean): void {
   if (isLinkedWorktree()) {
     fail('this is a linked worktree; run prod:init in the checkout that holds data-prod')
   }
-  const root = checkoutRoot()
+  const root = taskFolder()
   const current = registered()
   if (current === root) {
     process.stdout.write(`prod: ${root} is already the prod folder\n`)
@@ -67,7 +77,7 @@ function check(): void {
   if (current === null) {
     fail(`no prod folder is registered; run "mise run prod:init" in the prod folder (${REGISTRATION})`)
   }
-  const root = checkoutRoot()
+  const root = taskFolder()
   let target: string
   try {
     target = realpathSync(current)
