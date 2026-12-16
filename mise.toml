@@ -2,3 +2,119 @@
 node = "22"
 npm = "11.12.1"
 conftest = "0.65.0"
+
+# Tasks. List them with `mise tasks`; run one with `mise run <name>`.
+#
+# For a single local environment, `docker compose up` (compose.yaml) is enough; README describes it.
+
+# -----------------------------------------------------------------------------
+# CI
+# -----------------------------------------------------------------------------
+
+[tasks.ci]
+description = "Run all CI checks (typecheck, lint, test, demo build)"
+# One after another, as before, so the output does not interleave
+run = [
+  "mise run typecheck",
+  "mise run lint",
+  "mise run test",
+  "mise run build:demo",
+]
+
+[tasks.test]
+description = "Run all tests"
+run = ["mise run test:server", "mise run test:client"]
+
+[tasks."test:server"]
+description = "Run server tests"
+run = "npx vitest run --project server"
+
+[tasks."test:client"]
+description = "Run client tests"
+run = "npx vitest run --project client"
+
+[tasks.typecheck]
+description = "Run TypeScript type checking"
+run = "npm run typecheck"
+
+[tasks.lint]
+description = "Run ESLint and the Japanese character check"
+run = ["npm run lint", "npx tsx scripts/lint-no-japanese.ts"]
+
+[tasks."lint:docs"]
+description = "Lint docs (spec and guide structure policies)"
+run = [
+  "conftest verify --policy policy/spec",
+  "conftest verify --policy policy/guides",
+  "bash scripts/lint-docs.sh",
+]
+
+[tasks."build:demo"]
+description = "Build the demo site (catches demo-mode export mismatches)"
+shell = "bash -c"
+# Fails when vite fails; the filters only drop known noise from the output
+run = '''
+npx vite build --mode demo 2>&1 \
+  | grep -v "didn't resolve at build time" \
+  | grep -v '\[plugin vite:reporter\]' \
+  | grep -v 'dynamically imported by' \
+  | grep -v 'dynamic import will not move' \
+  | grep -v '\.woff' \
+  | grep -v '\.woff2' \
+  | grep -v '^\s*$'
+exit "${PIPESTATUS[0]}"
+'''
+
+# -----------------------------------------------------------------------------
+# Prod: compose project oksskolten-prod, data in ./data-prod
+#
+# prod:* runs only in the prod folder, the checkout registered once with
+# `mise run prod:init` (scripts/prod.ts). The project name is fixed, so prod:up
+# from any other checkout would replace the running prod server with one that
+# uses that checkout's empty ./data-prod. Each prod:* task checks this on its
+# own first line rather than through depends, which --skip-deps would skip.
+#
+# All external access goes through Cloudflare Tunnel (no host ports).
+# -----------------------------------------------------------------------------
+
+[vars]
+prod_check = "node scripts/prod.ts check"
+prod_compose = "DATA_DIR=./data-prod docker compose -p oksskolten-prod -f compose.yaml -f compose.prod.yaml"
+# Build metadata for the server image, exposed at GET /api/health
+build_meta = '''
+export GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+export GIT_TAG="$(git describe --tags --exact-match 2>/dev/null || echo unknown)"
+export BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+'''
+
+[tasks."prod:init"]
+description = "Register this checkout as the prod folder (--force to replace another)"
+usage = 'flag "--force" help="Replace a prod folder that is already registered"'
+run = 'node scripts/prod.ts init {% if usage.force %}--force{% endif %}'
+
+[tasks."prod:up"]
+description = "Start the production environment"
+run = '''
+{{vars.prod_check}}
+{{vars.build_meta}}
+{{vars.prod_compose}} up -d --build
+'''
+
+[tasks."prod:down"]
+description = "Stop the production environment"
+run = ["{{vars.prod_check}}", "{{vars.prod_compose}} down"]
+
+[tasks."prod:logs"]
+description = "Show production logs"
+run = ["{{vars.prod_check}}", "{{vars.prod_compose}} logs -f --tail=50"]
+
+[tasks."prod:restart"]
+description = "Rebuild and restart the production server (minimal downtime)"
+# Build the new image first (the old container keeps running), then swap.
+# Downtime is only the few seconds between stop and start of the server.
+run = '''
+{{vars.prod_check}}
+{{vars.build_meta}}
+{{vars.prod_compose}} build server
+{{vars.prod_compose}} up -d --no-deps server
+'''
