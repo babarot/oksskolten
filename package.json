@@ -14,7 +14,7 @@
     "generate-pwa-assets": "pwa-assets-generator",
     "build": "vite build",
     "start": "tsx --env-file-if-exists=.env server/index.ts",
-    "lint": "eslint src/ server/ shared/ scripts/prod.ts",
+    "lint": "eslint src/ server/ shared/ scripts/prod.ts scripts/dev.ts scripts/lib/",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "test": "mise exec node@22 -- vitest run",
     "test:watch": "mise exec node@22 -- vitest"

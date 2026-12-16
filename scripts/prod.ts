@@ -13,11 +13,9 @@
 // that has no node_modules.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-
-const REGISTRATION = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'oksskolten', 'prod-dir')
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { REGISTRATION, registeredProdFolder as registered } from './lib/prod-folder.ts'
 
 // GIT_DIR, GIT_WORK_TREE and the like would let git answer for another folder than the one the
 // task runs in, so they are dropped
@@ -46,12 +44,6 @@ function isLinkedWorktree(): boolean {
   const gitDir = resolve(git('rev-parse', '--git-dir'))
   const commonDir = resolve(git('rev-parse', '--git-common-dir'))
   return gitDir !== commonDir
-}
-
-function registered(): string | null {
-  if (!existsSync(REGISTRATION)) return null
-  const path = readFileSync(REGISTRATION, 'utf8').trim()
-  return path === '' ? null : path
 }
 
 function init(force: boolean): void {

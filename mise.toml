@@ -118,3 +118,12 @@ run = '''
 {{vars.prod_compose}} build server
 {{vars.prod_compose}} up -d --no-deps server
 '''
+
+# -----------------------------------------------------------------------------
+# Dev: one environment per worktree (scripts/dev.ts)
+# -----------------------------------------------------------------------------
+
+[tasks."dev:template"]
+description = "Copy the prod database without its secrets, as the template for dev environments"
+usage = 'flag "--source <path>" help="rss.db to copy (default: data-prod/rss.db in the registered prod folder)"'
+run = 'node --no-warnings=ExperimentalWarning scripts/dev.ts template {% if usage.source %}--source "{{usage.source}}"{% endif %}'
