@@ -21,9 +21,12 @@ const HomePage = lazy(() => import('./pages/home-page').then(m => ({ default: m.
 import { AuthShell } from './lib/auth-shell'
 import { ErrorBoundary } from './components/auth/error-boundary'
 import { HintBanner } from './components/ui/hint-banner'
+import { IconButton } from './components/ui/icon-button'
 import { Toaster } from 'sonner'
 import { FetchProgressProvider } from './contexts/fetch-progress-context'
 import { TooltipProvider } from './components/ui/tooltip'
+import { BookOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { useKeyboardNavSetting } from './hooks/use-keyboard-nav-setting'
 
 export interface AppLayoutContext {
   settings: Settings
@@ -126,6 +129,8 @@ function ArticleListPage() {
   const { feedId, categoryId } = useParams<{ feedId?: string; categoryId?: string }>()
   const location = useLocation()
   const { t } = useI18n()
+  const { settings } = useAppLayout()
+  const { keyboardNavigation } = useKeyboardNavSetting()
   const isInbox = location.pathname === '/inbox'
   const isBookmarks = location.pathname === '/bookmarks'
   const isLikes = location.pathname === '/likes'
@@ -153,16 +158,142 @@ function ArticleListPage() {
   const articleListRef = useRef<ArticleListHandle>(null)
   const revalidateArticles = useCallback(() => articleListRef.current?.revalidate(), [])
 
-  return (
-    <PageLayout
-      feedName={headerName}
-      feedListProps={{ onMarkAllRead: revalidateArticles, onArticleMoved: revalidateArticles }}
-    >
+  // Split mode state
+  const [splitUrl, setSplitUrl] = useState<string | null>(null)
+  const [isDesktop, setIsDesktop] = useState(() => window.innerWidth >= MD_BREAKPOINT)
+  const [splitPanelWidth, setSplitPanelWidth] = useState(() => {
+    const n = Number(localStorage.getItem('split-panel-width'))
+    return n >= 200 && n <= 640 ? n : 360
+  })
+  const [detailCollapsed, setDetailCollapsed] = useState(() =>
+    localStorage.getItem('split-detail-collapsed') === 'true',
+  )
+  const toggleDetail = useCallback(() => {
+    setDetailCollapsed(prev => {
+      localStorage.setItem('split-detail-collapsed', String(!prev))
+      return !prev
+    })
+  }, [])
+  const handleSplitOpen = useCallback((url: string) => {
+    setSplitUrl(url)
+    if (detailCollapsed) {
+      setDetailCollapsed(false)
+      localStorage.setItem('split-detail-collapsed', 'false')
+    }
+  }, [detailCollapsed])
+
+  const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = splitPanelWidth
+    const clamp = (w: number) => Math.min(640, Math.max(200, w))
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
+    const onMove = (ev: MouseEvent) => setSplitPanelWidth(clamp(startWidth + ev.clientX - startX))
+    const onUp = (ev: MouseEvent) => {
+      const final = clamp(startWidth + ev.clientX - startX)
+      setSplitPanelWidth(final)
+      localStorage.setItem('split-panel-width', String(final))
+      document.body.style.userSelect = ''
+      document.body.style.cursor = ''
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }, [splitPanelWidth])
+
+  useEffect(() => {
+    const mq = window.matchMedia(`(min-width: ${MD_BREAKPOINT}px)`)
+    const handler = (e: MediaQueryListEvent) => setIsDesktop(e.matches)
+    mq.addEventListener('change', handler)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
+
+  // Reset selected article when navigating to a different feed/section
+  useEffect(() => { setSplitUrl(null) }, [location.pathname])
+
+  // Split needs horizontal room for list + detail; below md use full-page navigation.
+  const isSplitMode = settings.articleOpenMode === 'split' && isDesktop
+
+  const hints = (
+    <>
       {isInbox && <HintBanner storageKey="hint-dismissed-inbox">{t('hint.inbox')}</HintBanner>}
       {isBookmarks && <HintBanner storageKey="hint-dismissed-bookmarks">{t('hint.bookmarks')}</HintBanner>}
       {isLikes && <HintBanner storageKey="hint-dismissed-likes">{t('hint.likes')}</HintBanner>}
       {isHistory && <HintBanner storageKey="hint-dismissed-history">{t('hint.history')}</HintBanner>}
       {isClips && <HintBanner storageKey="hint-dismissed-clips">{t('hint.clips')}</HintBanner>}
+    </>
+  )
+
+  if (isSplitMode) {
+    return (
+      <PageLayout
+        feedName={headerName}
+        feedListProps={{ onMarkAllRead: revalidateArticles, onArticleMoved: revalidateArticles }}
+        // The columns sit below the header and scroll on their own, so the header always closes off the panes
+        headerBorder
+        headerAction={
+          <IconButton
+            size="lg"
+            onClick={toggleDetail}
+            className="text-muted hover:text-text"
+            aria-label={t(detailCollapsed ? 'settings.splitViewOpenPanel' : 'settings.splitViewClosePanel')}
+            title={t(detailCollapsed ? 'settings.splitViewOpenPanel' : 'settings.splitViewClosePanel')}
+          >
+            {detailCollapsed ? <PanelRightOpen size={18} strokeWidth={1.5} /> : <PanelRightClose size={18} strokeWidth={1.5} />}
+          </IconButton>
+        }
+      >
+        {/* Fill the viewport below the header; the hint sits inside the list column so it never pushes the columns down */}
+        <div className="flex" style={{ height: 'calc(100dvh - var(--header-height))' }}>
+          {/* Article list panel */}
+          <div className="shrink-0 flex flex-col" style={{ width: detailCollapsed ? '100%' : splitPanelWidth }}>
+            <div className="flex-1 overflow-y-auto">
+              {hints}
+              <ArticleList
+                ref={articleListRef}
+                onSplitOpen={handleSplitOpen}
+                selectedUrl={splitUrl}
+              />
+            </div>
+          </div>
+          {!detailCollapsed && (
+            <>
+              {/* Resize handle */}
+              <div
+                className="w-1 shrink-0 cursor-col-resize border-r border-border hover:bg-accent/20 transition-colors"
+                onMouseDown={handleResizeMouseDown}
+              />
+              {/* Article detail panel */}
+              <div className="flex-1 overflow-hidden">
+                {splitUrl ? (
+                  <div className="h-full overflow-y-auto">
+                    <ArticleDetail articleUrl={splitUrl} />
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 h-full text-muted select-none">
+                    <BookOpen size={32} strokeWidth={1.25} className="opacity-40" />
+                    <p className="text-sm">{t('settings.splitViewEmpty')}</p>
+                    {keyboardNavigation === 'on' && (
+                      <p className="text-xs opacity-70">{t('settings.splitViewEmptyHint')}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </PageLayout>
+    )
+  }
+
+  return (
+    <PageLayout
+      feedName={headerName}
+      feedListProps={{ onMarkAllRead: revalidateArticles, onArticleMoved: revalidateArticles }}
+    >
+      {hints}
       <ArticleList ref={articleListRef} />
     </PageLayout>
   )
