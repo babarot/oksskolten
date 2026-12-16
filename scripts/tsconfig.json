@@ -1,0 +1,19 @@
+{
+  // Scripts that run with Node's built-in type stripping (node scripts/<name>.ts), with no node_modules.
+  // Stripping does not type-check, so `npm run typecheck` checks them with this config.
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "files": ["prod.ts"]
+}

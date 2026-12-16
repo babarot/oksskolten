@@ -16,4 +16,4 @@ docs/guides/creating_themes.md     ✗ (snake_case)
 
 - **Filename**: `{verbing}-{object}.md` (e.g., `creating-themes.md`)
 - **H1 first word** must match the filename's first segment (e.g., `creating-themes.md` → `# Creating ...`)
-- Validate with `make lint-docs`
+- Validate with `mise run lint:docs`
