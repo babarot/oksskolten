@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "files": ["prod.ts"]
+  "files": ["prod.ts", "dev.ts", "lib/prod-folder.ts"]
 }
