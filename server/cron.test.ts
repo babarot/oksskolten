@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { shrinkMemory } from './db.js'
 
 const { mockSchedule } = vi.hoisted(() => ({
   mockSchedule: vi.fn(() => ({ stop: vi.fn() })),
@@ -53,5 +54,28 @@ describe('registerCronJobs', () => {
     })
     const schedules = mockSchedule.mock.calls.map((call) => (call as unknown[])[0])
     expect(schedules).toEqual(['*/10 * * * *', '0 3 * * *', '*/15 * * * *', '0 */6 * * *', '0 5 * * *'])
+  })
+
+  it('recovers runs missed while the event loop was busy', () => {
+    registerCronJobs({})
+    for (const call of mockSchedule.mock.calls) {
+      expect((call as unknown[])[2]).toEqual({ recoverMissedExecutions: true })
+    }
+  })
+
+  it('runs a job once when several missed runs fire in the same tick', async () => {
+    registerCronJobs({ SHRINK_MEM_SCHEDULE: '*/15 * * * *' })
+    const call = mockSchedule.mock.calls.find((c) => (c as unknown[])[0] === '*/15 * * * *') as unknown[]
+    const fire = call[1] as () => unknown
+    vi.mocked(shrinkMemory).mockClear()
+
+    fire()
+    fire()
+    fire()
+    expect(shrinkMemory).toHaveBeenCalledTimes(1)
+
+    await new Promise((resolve) => setImmediate(resolve))
+    fire()
+    expect(shrinkMemory).toHaveBeenCalledTimes(2)
   })
 })

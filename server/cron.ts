@@ -7,6 +7,35 @@ import { rebuildSearchIndex, syncAllScoredArticlesToSearch } from './search/sync
 
 const log = logger
 
+/**
+ * Schedules a job so that a due time is not dropped while the event loop is
+ * busy. node-cron checks each job about once a second and, by default, skips
+ * a due second that has already passed when the check runs. The default
+ * schedules share second :00 and the score recalculation blocks the loop, so
+ * the jobs due in the same second were skipped silently (#125).
+ *
+ * node-cron 3's recovery needs two guards:
+ * - It fires a due second again on the next check, a second later, because it
+ *   compares the time it last fired (milliseconds cleared) with the same
+ *   second read with its milliseconds. A due second it has already fired,
+ *   whether it ran or was dropped below, is skipped.
+ * - After a long block or a suspended host, it fires every due time it missed
+ *   at once, in one tick. Only the first of those runs.
+ */
+export function scheduleJob(expression: string, job: () => unknown): ScheduledTask {
+  let lastSecond = -Infinity
+  let firedThisTick = false
+  return cron.schedule(expression, (now) => {
+    const second = now instanceof Date ? Math.floor(now.getTime() / 1000) : Infinity
+    if (second <= lastSecond) return
+    if (second !== Infinity) lastSecond = second
+    if (firedThisTick) return
+    firedThisTick = true
+    setImmediate(() => { firedThisTick = false })
+    return job()
+  }, { recoverMissedExecutions: true })
+}
+
 export interface CronJobs {
   tasks: ScheduledTask[]
   /** The feed fetch in progress, so shutdown can wait for it */
@@ -31,7 +60,7 @@ export function registerCronJobs(env: NodeJS.ProcessEnv = process.env): CronJobs
 
   // --- Feed fetch ---
   const CRON_SCHEDULE = env.CRON_SCHEDULE || '*/5 * * * *'
-  tasks.push(cron.schedule(CRON_SCHEDULE, async () => {
+  tasks.push(scheduleJob(CRON_SCHEDULE, async () => {
     log.info('[cron] Feed fetch triggered')
     const p = (async () => {
       try {
@@ -51,7 +80,7 @@ export function registerCronJobs(env: NodeJS.ProcessEnv = process.env): CronJobs
   // to e.g. '0 3 * * *' (daily at 3 AM) if the event-driven path covers all
   // engagement actions and only time-decay refresh is needed.
   const SCORE_RECALC_SCHEDULE = env.SCORE_RECALC_SCHEDULE || '*/5 * * * *'
-  tasks.push(cron.schedule(SCORE_RECALC_SCHEDULE, async () => {
+  tasks.push(scheduleJob(SCORE_RECALC_SCHEDULE, async () => {
     try {
       const { updated } = recalculateScores()
       log.info(`[cron] Scores recalculated: ${updated} articles`)
@@ -67,12 +96,12 @@ export function registerCronJobs(env: NodeJS.ProcessEnv = process.env): CronJobs
   // --- SQLite memory shrink ---
   // Periodic shrink_memory + wal_checkpoint to prevent libsql native heap accumulation.
   const SHRINK_MEM_SCHEDULE = env.SHRINK_MEM_SCHEDULE || '*/5 * * * *'
-  tasks.push(cron.schedule(SHRINK_MEM_SCHEDULE, () => {
+  tasks.push(scheduleJob(SHRINK_MEM_SCHEDULE, () => {
     shrinkMemory()
   }))
 
   // --- Search index rebuild ---
-  tasks.push(cron.schedule('0 */6 * * *', async () => {
+  tasks.push(scheduleJob('0 */6 * * *', async () => {
     log.info('[cron] Search index rebuild triggered')
     try {
       await rebuildSearchIndex()
@@ -84,7 +113,7 @@ export function registerCronJobs(env: NodeJS.ProcessEnv = process.env): CronJobs
   // --- Retention policy ---
   // Daily cleanup of old articles based on user-configured retention settings.
   const RETENTION_SCHEDULE = env.RETENTION_SCHEDULE || '0 4 * * *'
-  tasks.push(cron.schedule(RETENTION_SCHEDULE, () => {
+  tasks.push(scheduleJob(RETENTION_SCHEDULE, () => {
     const enabled = getSetting('retention.enabled')
     if (enabled !== 'on') return
 
