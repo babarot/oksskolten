@@ -17,12 +17,12 @@ Some problems only show with real data: odd article URLs, or a corpus of tens of
 
 ## Decision
 
-Nothing a dev task or a dev environment does writes to production data, and production data reaches dev only as a copy with its secrets removed.
+Nothing a dev task or a dev environment does writes to production data, and production data reaches dev only as a copy from which the secrets the template task knows of (settings, accounts, passkeys, API tokens) are removed.
 
-- Dev environments never run in the production folder. The dev tasks stop in the folder registered with `mise run prod:init` and in any folder that holds `data-prod/rss.db`, whether or not it is registered. Production files are not hidden from a dev environment by mounting something over them; the environment is not started there at all.
-- The production folder is the one whose real path is registered outside the repository ([`scripts/lib/prod-folder.ts`](../../scripts/lib/prod-folder.ts)). `prod:*` runs only there and fails closed when nothing is registered. It is not decided by the presence of `data-prod/` or by a marker file, since a copied folder would carry either one.
-- The production database is opened only through a read-only connection, and only by `dev:template` ([`scripts/dev.ts`](../../scripts/dev.ts)), which copies it with SQLite's backup API. The template is made from that copy and nowhere else:
-  - Settings are kept only when they are on an allow-list. A setting added later is dropped until someone decides it is safe to keep.
+- Dev environments never run in the production folder. The tasks that start, restart or remove an environment stop in the folder registered with `mise run prod:init` and in any folder that holds `data-prod/rss.db`, whether or not it is registered. Production files are not hidden from a dev environment by mounting something over them; the environment is not started there at all.
+- The production folder is the one whose real path is registered outside the repository ([`scripts/lib/prod-folder.ts`](../../scripts/lib/prod-folder.ts)). `prod:*` runs only there and fails closed when nothing is registered. It is not decided by the presence of `data-prod/` or by a marker file, since a copied folder would carry either one. The tasks that only read (`dev:template`, `dev:ls`) or create a worktree elsewhere (`dev:new`) may run in the production folder.
+- The production database is opened only through a read-only connection, and only by `dev:template` ([`scripts/dev.ts`](../../scripts/dev.ts)), which copies it with SQLite's backup API. Its content is never changed; SQLite may still create the shared-memory file (`-shm`) next to it, as any reader of a WAL database does. The template is made from that copy and nowhere else:
+  - Settings are kept only when their key is on an allow-list, key by key and not by prefix. A setting added later is dropped until someone decides it is safe to keep.
   - Every table is classified as kept, emptied or filtered. A table that is not classified stops the run.
   - The result is written with `VACUUM INTO`, so removed rows leave nothing in free pages or a WAL, and it is checked before it is installed: no secret value collected from the copy may appear anywhere in its bytes. Values shorter than a fixed length also occur in ordinary text, so they are not searched for; their keys are reported instead.
   - The work copy, which holds every secret, lives in a private directory that is removed on every exit, and by the next run when a run is killed.
@@ -44,6 +44,7 @@ Nothing a dev task or a dev environment does writes to production data, and prod
 - A migration that adds a table must also classify it in [`scripts/dev.ts`](../../scripts/dev.ts), or `dev:template` stops.
 - Classification is per table, not per column. A secret column added to a kept table is not caught by it; the change that adds such a column must make the template empty or drop it, and add its values to the ones the check searches for.
 - A new setting that dev environments should keep must be added to the allow-list; until then it is dropped.
+- Kept tables are copied as they are. Feed URLs that embed a token for a private feed, article text, chats and the account name reach every dev environment, and a dev environment started with scheduled jobs on fetches with those URLs.
 - LLM keys and other secrets are entered again in each dev environment.
 - The template is a snapshot. It changes only when `dev:template` runs again.
 - A production checkout must be registered once with `mise run prod:init` before `prod:*` runs.
