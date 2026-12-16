@@ -308,6 +308,7 @@ const dict = {
   'settings.articleOpenModeOverlay': { ja: 'オーバーレイ', en: 'Overlay', zh: '覆盖层'},
   'settings.articleOpenModeSplit': { ja: '三列表示', en: 'Split view', zh: '三栏视图'},
   'settings.splitViewEmpty': { ja: '記事を選択してください', en: 'Select an article to read', zh: '选择一篇文章阅读' },
+  'settings.splitViewEmptyHint': { ja: 'j / k で記事を移動', en: 'Use j / k to move between articles', zh: '使用 j / k 在文章间移动' },
   'settings.splitViewOpenPanel': { ja: '詳細パネルを開く', en: 'Open detail panel', zh: '打开详情面板' },
   'settings.splitViewClosePanel': { ja: '詳細パネルを閉じる', en: 'Close detail panel', zh: '关闭详情面板' },
   'settings.keyboardNavigation': { ja: 'キーボードナビゲーション', en: 'Keyboard Navigation', zh: '键盘导航'},

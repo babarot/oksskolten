@@ -524,7 +524,8 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
               data-article-id={article.id}
               data-article-unread={article.seen_at == null && !isAutoRead ? '1' : '0'}
               aria-selected={isKbFocused || isSplitSelected || undefined}
-              className={layout === 'magazine' && index === 0 ? 'col-span-full' : ''}
+              // The selected row already shows the accent bar; drop the browser's focus ring on its link so it is not marked twice
+              className={`${layout === 'magazine' && index === 0 ? 'col-span-full' : ''} ${isSplitSelected ? '[&_a]:outline-none' : ''}`}
               style={(isKbFocused || isSplitSelected) ? {
                 borderLeft: '2px solid var(--color-accent)',
                 backgroundColor: 'color-mix(in srgb, var(--color-accent) 10%, transparent)',

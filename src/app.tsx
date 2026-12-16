@@ -21,10 +21,12 @@ const HomePage = lazy(() => import('./pages/home-page').then(m => ({ default: m.
 import { AuthShell } from './lib/auth-shell'
 import { ErrorBoundary } from './components/auth/error-boundary'
 import { HintBanner } from './components/ui/hint-banner'
+import { IconButton } from './components/ui/icon-button'
 import { Toaster } from 'sonner'
 import { FetchProgressProvider } from './contexts/fetch-progress-context'
 import { TooltipProvider } from './components/ui/tooltip'
-import { PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { BookOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { useKeyboardNavSetting } from './hooks/use-keyboard-nav-setting'
 
 export interface AppLayoutContext {
   settings: Settings
@@ -128,6 +130,7 @@ function ArticleListPage() {
   const location = useLocation()
   const { t } = useI18n()
   const { settings } = useAppLayout()
+  const { keyboardNavigation } = useKeyboardNavSetting()
   const isInbox = location.pathname === '/inbox'
   const isBookmarks = location.pathname === '/bookmarks'
   const isLikes = location.pathname === '/likes'
@@ -228,24 +231,26 @@ function ArticleListPage() {
       <PageLayout
         feedName={headerName}
         feedListProps={{ onMarkAllRead: revalidateArticles, onArticleMoved: revalidateArticles }}
+        // The columns sit below the header and scroll on their own, so the header always closes off the panes
+        headerBorder
+        headerAction={
+          <IconButton
+            size="lg"
+            onClick={toggleDetail}
+            className="text-muted hover:text-text"
+            aria-label={t(detailCollapsed ? 'settings.splitViewOpenPanel' : 'settings.splitViewClosePanel')}
+            title={t(detailCollapsed ? 'settings.splitViewOpenPanel' : 'settings.splitViewClosePanel')}
+          >
+            {detailCollapsed ? <PanelRightOpen size={18} strokeWidth={1.5} /> : <PanelRightClose size={18} strokeWidth={1.5} />}
+          </IconButton>
+        }
       >
-        {hints}
-        <div className="flex" style={{ height: 'calc(100vh - 48px)' }}>
+        {/* Fill the viewport below the header; the hint sits inside the list column so it never pushes the columns down */}
+        <div className="flex" style={{ height: 'calc(100dvh - var(--header-height))' }}>
           {/* Article list panel */}
           <div className="shrink-0 flex flex-col" style={{ width: detailCollapsed ? '100%' : splitPanelWidth }}>
-            {detailCollapsed && (
-              <div className="flex items-center justify-end px-2 h-9 shrink-0 border-b border-border">
-                <button
-                  type="button"
-                  onClick={toggleDetail}
-                  className="p-1.5 rounded text-muted hover:text-text hover:bg-accent/15 transition-colors"
-                  title={t('settings.splitViewOpenPanel')}
-                >
-                  <PanelRightOpen size={16} />
-                </button>
-              </div>
-            )}
             <div className="flex-1 overflow-y-auto">
+              {hints}
               <ArticleList
                 ref={articleListRef}
                 onSplitOpen={handleSplitOpen}
@@ -261,26 +266,20 @@ function ArticleListPage() {
                 onMouseDown={handleResizeMouseDown}
               />
               {/* Article detail panel */}
-              <div className="flex-1 flex flex-col overflow-hidden">
-                <div className="flex items-center justify-end px-2 h-9 shrink-0 border-b border-border">
-                  <button
-                    type="button"
-                    onClick={toggleDetail}
-                    className="p-1.5 rounded text-muted hover:text-text hover:bg-accent/15 transition-colors"
-                    title={t('settings.splitViewClosePanel')}
-                  >
-                    <PanelRightClose size={16} />
-                  </button>
-                </div>
-                <div className="flex-1 overflow-y-auto">
-                  {splitUrl ? (
+              <div className="flex-1 overflow-hidden">
+                {splitUrl ? (
+                  <div className="h-full overflow-y-auto">
                     <ArticleDetail articleUrl={splitUrl} />
-                  ) : (
-                    <div className="flex items-center justify-center h-full text-muted text-sm select-none">
-                      {t('settings.splitViewEmpty')}
-                    </div>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 h-full text-muted select-none">
+                    <BookOpen size={32} strokeWidth={1.25} className="opacity-40" />
+                    <p className="text-sm">{t('settings.splitViewEmpty')}</p>
+                    {keyboardNavigation === 'on' && (
+                      <p className="text-xs opacity-70">{t('settings.splitViewEmptyHint')}</p>
+                    )}
+                  </div>
+                )}
               </div>
             </>
           )}
