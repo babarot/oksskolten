@@ -81,14 +81,23 @@ All containers are connected via an `internal` bridge network. No ports are expo
 | `TUNNEL_TOKEN` | Cloudflare Tunnel token | Production: Yes | Used by cloudflared container |
 | `JWT_SECRET` | JWT signing secret | | Auto-generated on first startup and persisted in DB if not set |
 | `PORT` | Server port | | Default `3000` |
+| `DATA_DIR` | Data directory (SQLite DB, archived images) | | `./data` if it exists, otherwise `~/.oksskolten/data` |
 | `RSS_BRIDGE_URL` | RSS Bridge URL | | e.g. `http://rss-bridge:80`. Bridge feature disabled if not set |
 | `FLARESOLVERR_URL` | FlareSolverr URL | | e.g. `http://flaresolverr:8191`. Bot auth bypass disabled if not set |
-| `AUTH_DISABLED` | `1` to skip auth | | Only effective when `NODE_ENV=development` |
+| `OLLAMA_BASE_URL` | Ollama URL | | Default `http://localhost:11434`. The setting in the UI takes precedence |
+| `VLLM_BASE_URL` | vLLM URL | | Default `http://localhost:8000`. The setting in the UI takes precedence |
+| `AUTH_DISABLED` | `1` to skip auth | | Requires `NODE_ENV=development`; the server refuses to start otherwise |
+| `NO_SEED` | `1` to skip the demo seed data | | The seed runs only with `NODE_ENV=development` and no RSS feed in the DB |
 | `FLARESOLVERR_CONCURRENCY` | Max concurrent FlareSolverr requests | | Unlimited if not set |
 | `FETCH_CONCURRENCY` | Article fetch concurrency (semaphore) | | Default `5` |
 | `PARSE_MAX_THREADS` | DOM parsing Worker Thread count (piscina) | | Default `2` |
 | `CRON_SCHEDULE` | Feed fetch cron expression | | Default `*/5 * * * *` (every 5 min) |
 | `CRON_ENABLED` | `false` to register no scheduled job | | Default on. Disables feed fetch, score recalculation, memory shrink, search index rebuild and retention; feeds can still be fetched from the UI |
+| `SCORE_RECALC_SCHEDULE` | Score recalculation cron expression | | Default `*/5 * * * *` |
+| `SHRINK_MEM_SCHEDULE` | SQLite memory shrink and WAL checkpoint cron expression | | Default `*/5 * * * *` |
+| `RETENTION_SCHEDULE` | Retention purge cron expression | | Default `0 4 * * *`. Runs only when retention is enabled in settings |
+| `RETRY_MAX_ATTEMPTS` | Max retries of a failed article fetch | | Default `5` |
+| `RETRY_BATCH_LIMIT` | Failed articles retried per fetch run | | Default `3` |
 | `LOG_LEVEL` | Pino log level | | Default `info` |
 | `MEILI_URL` | Meilisearch URL | | Default `http://localhost:7700` |
 | `MEILI_MASTER_KEY` | Meilisearch master key | | Connects without key if not set |
