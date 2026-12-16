@@ -64,6 +64,18 @@ describe('useCategoryDragDrop', () => {
     expect(event.dataTransfer.getData('application/x-category-id')).toBe('1')
   })
 
+  it('handleCategoryDragStart ignores a dragstart bubbled up from a feed inside the category', () => {
+    const { result } = renderHook(() => useCategoryDragDrop({ categories, mutateCategories }))
+    const event = makeDragEvent()
+    event.dataTransfer.setData('application/x-feed-ids', '[1]')
+    Object.assign(event, { target: {}, currentTarget: {} })
+
+    act(() => result.current.handleCategoryDragStart(event, categories[0]))
+
+    expect(result.current.draggingCategoryId).toBeNull()
+    expect(result.current.isCategoryDrag(event)).toBe(false)
+  })
+
   it('isCategoryDrag distinguishes category drags from other drags', () => {
     const { result } = renderHook(() => useCategoryDragDrop({ categories, mutateCategories }))
     const categoryEvent = makeDragEvent()

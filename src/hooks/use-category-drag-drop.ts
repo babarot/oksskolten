@@ -14,6 +14,8 @@ export function useCategoryDragDrop({ categories, mutateCategories }: UseCategor
   const [draggingCategoryId, setDraggingCategoryId] = useState<number | null>(null)
 
   function handleCategoryDragStart(e: React.DragEvent, category: Category) {
+    // A feed dragged from inside this category bubbles its dragstart up here; leave it to the feed handler
+    if (e.target !== e.currentTarget) return
     e.dataTransfer.setData(CATEGORY_DND_TYPE, String(category.id))
     e.dataTransfer.effectAllowed = 'move'
     setDraggingCategoryId(category.id)

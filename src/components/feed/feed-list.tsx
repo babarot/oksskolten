@@ -407,7 +407,7 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
         key={category.id}
         draggable={!isRenaming}
         onDragStart={e => handleCategoryDragStart(e, category)}
-        onDragEnd={handleCategoryDragEnd}
+        onDragEnd={() => { handleCategoryDragEnd(); handleDragEnd() }}
         onDragOver={e => handleDragOver(e, category.id)}
         onDragLeave={handleDragLeave}
         onDrop={e => isCategoryDrag(e) ? void handleCategoryDrop(e, category) : handleDrop(e, category.id)}
