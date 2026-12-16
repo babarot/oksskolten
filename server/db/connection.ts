@@ -202,10 +202,11 @@ export function runMigrations() {
     }
     const del = db.prepare('DELETE FROM articles WHERE id = ?')
     const update = db.prepare('UPDATE articles SET url = ? WHERE id = ?')
+    const urlById = new Map(rows.map(r => [r.id, r.url]))
     const tx = db.transaction(() => {
       for (const id of drop) del.run(id)
       for (const [canonical, id] of keep) {
-        const raw = rows.find(r => r.id === id)?.url
+        const raw = urlById.get(id)
         if (raw !== undefined && raw !== canonical) update.run(canonical, id)
       }
     })
