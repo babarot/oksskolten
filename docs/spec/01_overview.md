@@ -88,6 +88,7 @@ All containers are connected via an `internal` bridge network. No ports are expo
 | `FETCH_CONCURRENCY` | Article fetch concurrency (semaphore) | | Default `5` |
 | `PARSE_MAX_THREADS` | DOM parsing Worker Thread count (piscina) | | Default `2` |
 | `CRON_SCHEDULE` | Feed fetch cron expression | | Default `*/5 * * * *` (every 5 min) |
+| `CRON_ENABLED` | `false` to register no scheduled job | | Default on. Disables feed fetch, score recalculation, memory shrink, search index rebuild and retention; feeds can still be fetched from the UI |
 | `LOG_LEVEL` | Pino log level | | Default `info` |
 | `MEILI_URL` | Meilisearch URL | | Default `http://localhost:7700` |
 | `MEILI_MASTER_KEY` | Meilisearch master key | | Connects without key if not set |
