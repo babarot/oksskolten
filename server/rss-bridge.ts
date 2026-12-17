@@ -43,7 +43,22 @@ const API_KEY_SETTINGS: Record<string, string> = {
 
 const PROVIDER_PRIORITY = ['anthropic', 'gemini', 'openai'] as const
 
+/**
+ * Pick the LLM used to infer CSS selectors. The provider and model configured
+ * for summarization come first, so local and CLI providers (ollama, vllm,
+ * claude-code) work too. When that provider cannot be used (its API key is
+ * missing, or it has no model), fall back to the first API provider with a key.
+ */
 export function getAvailableProvider(): { provider: LLMProvider; model: string } | null {
+  const configured = getSetting('summary.provider')
+  if (configured) {
+    const model = getSetting('summary.model') || DEFAULT_MODELS[configured] || ''
+    const keySetting = API_KEY_SETTINGS[configured]
+    if (model && (!keySetting || getSetting(keySetting))) {
+      return { provider: getProvider(configured), model }
+    }
+  }
+
   for (const name of PROVIDER_PRIORITY) {
     const settingKey = API_KEY_SETTINGS[name]
     if (getSetting(settingKey)) {
@@ -95,6 +110,28 @@ Links on page:
 ${anchorData}
 
 Respond with ONLY JSON: {"url_selector": "...", "title_selector": "..." or null, "content_selector": "..." or null}`
+}
+
+interface SelectorResponse {
+  url_selector: string
+  title_selector?: string | null
+  content_selector?: string | null
+}
+
+/**
+ * Parse the selector JSON from the LLM's answer. Takes the first JSON object
+ * in the text, so a code fence or a short preamble around it is tolerated.
+ */
+export function parseSelectorResponse(text: string): SelectorResponse | null {
+  const jsonMatch = text.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) return null
+  try {
+    const parsed = JSON.parse(jsonMatch[0]) as Partial<SelectorResponse>
+    if (typeof parsed.url_selector !== 'string' || !parsed.url_selector) return null
+    return parsed as SelectorResponse
+  } catch {
+    return null
+  }
 }
 
 function extractAnchorSnippets(html: string): string[] {
@@ -159,31 +196,20 @@ export async function inferCssSelectorBridge(url: string): Promise<string | null
     const MAX_ANCHOR_SNIPPETS = 200
     const anchorData = anchorSnippets.slice(0, MAX_ANCHOR_SNIPPETS).join('\n')
 
-    // Ask LLM for CSS selectors (assistant prefill forces JSON output)
+    // Ask LLM for CSS selectors. No assistant prefill: Claude models newer than
+    // 4.5 reject it with HTTP 400, and local providers do not reliably honor it.
+    // The token limit leaves room for reasoning models, whose reasoning counts
+    // against it.
     const { provider, model } = available
     const llmResult = await provider.createMessage({
       model,
-      maxTokens: 512,
+      maxTokens: 2048,
       systemInstruction: CSS_SELECTOR_SYSTEM,
-      messages: [
-        { role: 'user', content: buildSelectorUserPrompt(url, anchorData) },
-        { role: 'assistant', content: '{"url_selector":' },
-      ],
+      messages: [{ role: 'user', content: buildSelectorUserPrompt(url, anchorData) }],
     })
 
-    // Reconstruct full JSON (prefill + completion)
-    const fullResponse = '{"url_selector":' + llmResult.text
-
-    // Parse LLM response
-    const jsonMatch = fullResponse.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) return null
-
-    const parsed = JSON.parse(jsonMatch[0]) as {
-      url_selector?: string | null
-      title_selector?: string | null
-      content_selector?: string | null
-    }
-    if (!parsed.url_selector || typeof parsed.url_selector !== 'string') return null
+    const parsed = parseSelectorResponse(llmResult.text)
+    if (!parsed) return null
 
     // CssSelectorBridge resolves relative URLs to absolute, so ^= on paths won't work — use *=
     const fixSelector = (s: string) => s.replace(/\^=/g, '*=')

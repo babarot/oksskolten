@@ -384,7 +384,7 @@ flowchart TD
     S2c -- No --> S3
 
     subgraph Step3 [Step 3: CssSelectorBridge Auto-Inference]
-        S3{"RSS_BRIDGE_URL<br/>& LLM API key<br/>configured?"}
+        S3{"RSS_BRIDGE_URL<br/>& LLM<br/>available?"}
         S3 -- Yes --> S3b["Fetch HTML -> extract a elements structurally<br/>-> LLM infers CSS selector"]
         S3b --> S3c["Generate CssSelectorBridge URL<br/>-> validate by fetching via Bridge"]
         S3c --> S3d{"Article URLs<br/>under original<br/>domain?"}
@@ -415,7 +415,7 @@ For sites where both RSS auto-discovery and RSS Bridge findfeed fail (e.g., clau
 
 When Step 1 discovers a global RSS feed, the user is presented with a choice: **"Subscribe to the whole site"** (uses the discovered RSS) or **"Subscribe to this page only"** (bypasses Steps 1–2 and runs LLM inference). This is useful when a site has a global RSS feed but no per-category or per-page feed (e.g., subscribing to a specific artist page on a music news site).
 
-**Activation conditions**: `RSS_BRIDGE_URL` environment variable is set, and at least one LLM provider API key is configured
+**Activation conditions**: `RSS_BRIDGE_URL` environment variable is set, and an LLM is available. The provider and model set for summarization are used when they are usable (any provider, including Ollama, vLLM and Claude Code); otherwise the first of Anthropic, Gemini and OpenAI with an API key is used
 
 **Implementation file**: `server/rss-bridge.ts`
 
