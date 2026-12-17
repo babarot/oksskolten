@@ -261,6 +261,17 @@ function cleanItems(items: RssItem[]): RssItem[] {
     .map(item => ({ ...item, url: cleanUrl(item.url) }))
 }
 
+// feedsmith 3 returns Atom text and content constructs as { value, type }
+// objects, and RSS fields as plain strings
+function feedsmithText(val: unknown): string | undefined {
+  if (typeof val === 'string') return val || undefined
+  if (val && typeof val === 'object' && 'value' in val) {
+    const value = (val as { value?: unknown }).value
+    return typeof value === 'string' && value ? value : undefined
+  }
+  return undefined
+}
+
 async function parseRssXml(xml: string): Promise<RssItem[]> {
   // Try feedsmith first
   try {
@@ -290,13 +301,20 @@ async function parseRssXml(xml: string): Promise<RssItem[]> {
             }
           }
           // feedsmith puts <content:encoded> in item.content.encoded
-          const rawExcerpt = item.content_encoded || item['content:encoded'] || (item.content as { encoded?: string } | undefined)?.encoded || item.content || item.description || item.summary
-          const excerpt = typeof rawExcerpt === 'string' ? rawExcerpt : (rawExcerpt && typeof rawExcerpt === 'object' && 'value' in rawExcerpt ? String((rawExcerpt as Record<string, unknown>).value) : undefined)
+          const excerpt = [
+            item.content_encoded,
+            item['content:encoded'],
+            (item.content as { encoded?: unknown } | undefined)?.encoded,
+            item.content,
+            item.description,
+            item.summary,
+          ].map(feedsmithText).find(Boolean)
+          const dc = item.dc as { dates?: unknown[] } | undefined
           return {
-            title: (item.title as string) || 'Untitled',
+            title: feedsmithText(item.title) || 'Untitled',
             url: (url || item.id) as string,
             published_at: normalizeDate(
-              (item.published || item.updated || item.date || item.pubDate || (item.dc as Record<string, unknown>)?.date) as string | undefined,
+              (item.published || item.updated || item.date || item.pubDate || dc?.dates?.[0]) as string | undefined,
             ),
             ...(excerpt ? { excerpt } : {}),
           }
@@ -386,8 +404,8 @@ async function fetchFeedTitle(rssUrl: string): Promise<string | null> {
       const { parseFeed } = await import('feedsmith')
       const parsed = parseFeed(xml) as Record<string, unknown>
       const feed = parsed.feed as Record<string, unknown> | undefined
-      const title = parsed.title ?? feed?.title
-      if (title && typeof title === 'string') return title
+      const title = feedsmithText(parsed.title ?? feed?.title)
+      if (title) return title
     } catch {
       // feedsmith failed, fall through
     }

@@ -2537,6 +2537,48 @@ describe('fetchSingleFeed — RSS 1.0 (RDF) support', () => {
     expect(article!.title).toBe('RDF Article')
   })
 
+  it('reads dc:date and an Atom text construct title via feedsmith', async () => {
+    const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>DC Blog</title>
+    <item>
+      <title>Dated by dc:date</title>
+      <link>https://example.com/dc-1</link>
+      <dc:date>2024-03-01T00:00:00Z</dc:date>
+    </item>
+  </channel>
+</rss>`
+    const atom = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Atom Blog</title>
+  <entry>
+    <title type="html">Fish &amp;amp; Chips</title>
+    <link href="https://example.com/atom-html"/>
+    <id>urn:uuid:1</id>
+    <updated>2024-03-02T00:00:00Z</updated>
+  </entry>
+</feed>`
+    const rssFeed = seedFeed({ rss_url: 'https://example.com/dc.xml' })
+    const atomFeed = seedFeed({ url: 'https://atom.example.com', rss_url: 'https://example.com/atom.xml' })
+    const html = articleHtml()
+
+    mockFetch.mockImplementation((url: string | URL) => {
+      const u = url.toString()
+      if (u === rssFeed.rss_url) return Promise.resolve(mockResponse(rssXml, { headers: { 'content-type': 'application/rss+xml' } }))
+      if (u === atomFeed.rss_url) return Promise.resolve(mockResponse(atom, { headers: { 'content-type': 'application/atom+xml' } }))
+      return Promise.resolve(mockResponse(html))
+    })
+
+    await fetchSingleFeed(rssFeed)
+    await fetchSingleFeed(atomFeed)
+
+    const dated = getArticleByUrl('https://example.com/dc-1')
+    expect(dated!.published_at).toBe('2024-03-01T00:00:00.000Z')
+    const atomArticle = getArticleByUrl('https://example.com/atom-html')
+    expect(atomArticle!.title).toBe('Fish &amp; Chips')
+  })
+
   it('parses RSS 1.0 (RDF) feed via feedsmith when items are under feed.items', async () => {
     feedsmithOverride = {
       feed: {
