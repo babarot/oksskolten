@@ -7,8 +7,8 @@ import { upsertSetting } from './db.js'
 const mockCreateMessage = vi.fn()
 
 vi.mock('./providers/llm/index.js', () => ({
-  getProvider: () => ({
-    name: 'anthropic',
+  getProvider: (name: string) => ({
+    name,
     requireKey: vi.fn(),
     createMessage: mockCreateMessage,
     streamMessage: vi.fn(),
@@ -38,7 +38,7 @@ process.env.RSS_BRIDGE_URL = BRIDGE_URL
 
 // --- import after mocks and env ---
 
-const { queryRssBridge, getAvailableProvider, buildCssSelectorBridgeUrl, inferCssSelectorBridge } = await import(
+const { queryRssBridge, getAvailableProvider, buildCssSelectorBridgeUrl, inferCssSelectorBridge, parseSelectorResponse } = await import(
   './rss-bridge.js'
 )
 
@@ -132,8 +132,8 @@ describe('getAvailableProvider', () => {
 
     const result = getAvailableProvider()
     expect(result).not.toBeNull()
-    expect(result!.provider.name).toBe('anthropic') // mock always returns 'anthropic' name
-    expect(result!.model).toBeDefined()
+    expect(result!.provider.name).toBe('gemini')
+    expect(result!.model).toBe('gemini-2.5-flash')
   })
 
   it('returns null when no API keys are set', () => {
@@ -149,6 +149,81 @@ describe('getAvailableProvider', () => {
     expect(result).not.toBeNull()
     // model should be the anthropic default since anthropic has priority
     expect(result!.model).toBe('claude-haiku-4-5-20251001')
+  })
+  it('uses the summary provider and model when configured (local provider)', () => {
+    upsertSetting('summary.provider', 'ollama')
+    upsertSetting('summary.model', 'qwen3:8b')
+
+    const result = getAvailableProvider()
+    expect(result).not.toBeNull()
+    expect(result!.provider.name).toBe('ollama')
+    expect(result!.model).toBe('qwen3:8b')
+  })
+
+  it('uses claude-code with its default model when it is the summary provider', () => {
+    upsertSetting('summary.provider', 'claude-code')
+
+    const result = getAvailableProvider()
+    expect(result!.provider.name).toBe('claude-code')
+    expect(result!.model).toBe('claude-haiku-4-5-20251001')
+  })
+
+  it('prefers the summary provider over the API key order', () => {
+    upsertSetting('summary.provider', 'gemini')
+    upsertSetting('summary.model', 'gemini-3.5-flash')
+    upsertSetting('api_key.anthropic', 'sk-test')
+    upsertSetting('api_key.gemini', 'gemini-key')
+
+    const result = getAvailableProvider()
+    expect(result!.provider.name).toBe('gemini')
+    expect(result!.model).toBe('gemini-3.5-flash')
+  })
+
+  it('falls back to an API provider when the summary provider has no model', () => {
+    upsertSetting('summary.provider', 'vllm')
+    upsertSetting('api_key.openai', 'sk-openai')
+
+    const result = getAvailableProvider()
+    expect(result!.provider.name).toBe('openai')
+  })
+
+  it('falls back when the summary provider needs an API key that is not set', () => {
+    upsertSetting('summary.provider', 'anthropic')
+    upsertSetting('api_key.gemini', 'gemini-key')
+
+    const result = getAvailableProvider()
+    expect(result!.provider.name).toBe('gemini')
+  })
+})
+
+// ============================================================
+// parseSelectorResponse
+// ============================================================
+
+describe('parseSelectorResponse', () => {
+  it('parses a bare JSON object', () => {
+    expect(parseSelectorResponse('{"url_selector": "a.post", "title_selector": null}')).toEqual({
+      url_selector: 'a.post',
+      title_selector: null,
+    })
+  })
+
+  it('parses JSON inside a code fence with a preamble', () => {
+    const text = 'Here are the selectors:\n```json\n{"url_selector": "a.post", "content_selector": "p.summary"}\n```'
+    expect(parseSelectorResponse(text)).toEqual({
+      url_selector: 'a.post',
+      content_selector: 'p.summary',
+    })
+  })
+
+  it('returns null when url_selector is missing or not a string', () => {
+    expect(parseSelectorResponse('{"url_selector": null}')).toBeNull()
+    expect(parseSelectorResponse('{"title_selector": "h2"}')).toBeNull()
+  })
+
+  it('returns null for text that is not JSON', () => {
+    expect(parseSelectorResponse('I cannot find any articles.')).toBeNull()
+    expect(parseSelectorResponse('{not json}')).toBeNull()
   })
 })
 
@@ -214,7 +289,7 @@ describe('inferCssSelectorBridge', () => {
 
     // LLM returns a selector
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a.post-link"}',
+      text: '{"url_selector": "a.post-link"}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -248,9 +323,9 @@ describe('inferCssSelectorBridge', () => {
     const userMsg = callArgs.messages.find((m: { role: string }) => m.role === 'user')
     expect(userMsg.content).toContain('/blog/post-1')
     expect(userMsg.content).toContain('First Post')
-    // assistant prefill
-    const assistantMsg = callArgs.messages.find((m: { role: string }) => m.role === 'assistant')
-    expect(assistantMsg.content).toBe('{"url_selector":')
+    // no assistant prefill: newer Claude models reject it
+    expect(callArgs.messages).toHaveLength(1)
+    expect(callArgs.messages[0].role).toBe('user')
   })
 
   it('replaces ^= with *= in selectors', async () => {
@@ -263,7 +338,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a[href^=\\"/blog/\\"]"}',
+      text: '{"url_selector": "a[href^=\\"/blog/\\"]"}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -317,7 +392,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' null}',
+      text: '{"url_selector": null}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -336,7 +411,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' this is not json at all',
+      text: 'this is not json at all',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -355,7 +430,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a.post-link"}',
+      text: '{"url_selector": "a.post-link"}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -377,7 +452,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a.post-link"}',
+      text: '{"url_selector": "a.post-link"}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -400,7 +475,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a.post-link"}',
+      text: '{"url_selector": "a.post-link"}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -437,7 +512,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a[href*=\\"/blog/\\"]"}',
+      text: '{"url_selector": "a[href*=\\"/blog/\\"]"}',
       inputTokens: 100,
       outputTokens: 10,
     })
@@ -478,7 +553,7 @@ describe('inferCssSelectorBridge', () => {
     })
 
     mockCreateMessage.mockResolvedValueOnce({
-      text: ' "a[href*=\\"/real-link\\"]"}',
+      text: '{"url_selector": "a[href*=\\"/real-link\\"]"}',
       inputTokens: 100,
       outputTokens: 10,
     })
