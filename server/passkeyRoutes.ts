@@ -8,7 +8,7 @@ import {
   generateAuthenticationOptions,
   verifyAuthenticationResponse,
 } from '@simplewebauthn/server'
-import type { AuthenticatorTransportFuture, RegistrationResponseJSON, AuthenticationResponseJSON } from '@simplewebauthn/server'
+import type { RegistrationResponseJSON, AuthenticationResponseJSON } from '@simplewebauthn/server'
 import { z } from 'zod'
 import { getDb, getSetting, upsertSetting } from './db.js'
 import { requireAuth, getOrigin, getRpID, getCredentialCount } from './auth.js'
@@ -141,7 +141,7 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
       userName: request.authUser || 'user',
       excludeCredentials: existingCreds.map(c => ({
         id: c.credential_id,
-        transports: c.transports ? JSON.parse(c.transports) as AuthenticatorTransportFuture[] : undefined,
+        transports: c.transports ? JSON.parse(c.transports) as string[] : undefined,
       })),
       authenticatorSelection: {
         residentKey: 'preferred',
@@ -209,7 +209,7 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
       rpID,
       allowCredentials: creds.map(c => ({
         id: c.credential_id,
-        transports: c.transports ? JSON.parse(c.transports) as AuthenticatorTransportFuture[] : undefined,
+        transports: c.transports ? JSON.parse(c.transports) as string[] : undefined,
       })),
       userVerification: 'preferred',
     })
@@ -250,7 +250,7 @@ export async function passkeyRoutes(app: FastifyInstance): Promise<void> {
           id: credRow.credential_id,
           publicKey: new Uint8Array(credRow.public_key),
           counter: credRow.counter,
-          transports: credRow.transports ? JSON.parse(credRow.transports) as AuthenticatorTransportFuture[] : undefined,
+          transports: credRow.transports ? JSON.parse(credRow.transports) as string[] : undefined,
         },
       })
 
