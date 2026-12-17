@@ -66,7 +66,7 @@ services:
       - internal
 
   meilisearch:
-    image: getmeili/meilisearch:v1.13.3@sha256:bed3fb650e62da53145777204891159242f6ea4ce69e215b36223af4aa64a0ae
+    image: getmeili/meilisearch:v1.60.0@sha256:baad19324a589607f2d3782923ebbfecc20c1fd57e09a2491234256d35f269c3
     restart: unless-stopped
     environment:
       MEILI_DB_PATH: /meili_data
