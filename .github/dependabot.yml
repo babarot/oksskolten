@@ -3,7 +3,8 @@
 # Minor and patch updates come grouped, one pull request for each
 # ecosystem, and each major comes on its own.
 # Labels are managed by github-config, which deletes the labels it does
-# not define, so every update sets one it defines.
+# not define, so every update sets ones it defines. changelog/skip keeps
+# the updates out of the release notes.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -17,6 +18,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
+      - changelog/skip
     ignore:
       # The missed-run recovery in server/cron.ts is built on
       # node-cron 3's behaviour
@@ -27,6 +29,10 @@ updates:
       # Follows the Node major in engines, which is raised by hand
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # The client follows the Meilisearch server, which takes patches
+      # only; its 0.x minors break the API
+      - dependency-name: meilisearch
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       # Packages that peer-depend on each other's majors come together,
       # majors included; a group earlier in the list takes a package first
@@ -56,6 +62,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
+      - changelog/skip
     ignore:
       # Node follows engines in package.json, which is raised by hand
       - dependency-name: node
@@ -76,6 +83,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
+      - changelog/skip
     ignore:
       # A Meilisearch minor version can change the format of the index
       # on disk, so only patch releases are taken on their own
@@ -97,6 +105,7 @@ updates:
       default-days: 7
     labels:
       - dependencies
+      - changelog/skip
     # These workflows are synced from github-config and updated there
     exclude-paths:
       - .github/workflows/jactionlint.yaml
