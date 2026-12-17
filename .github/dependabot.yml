@@ -1,5 +1,7 @@
 # Synced from babarot/github-config. Version updates wait 7 days after
 # a release, as .npmrc does for npm; security updates do not wait.
+# Minor and patch updates come grouped, one pull request for each
+# ecosystem, and each major comes on its own.
 # Labels are managed by github-config, which deletes the labels it does
 # not define, so every update sets one it defines.
 version: 2
@@ -20,9 +22,15 @@ updates:
       # node-cron 3's behaviour
       - dependency-name: node-cron
         update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node-cron"
+        update-types: ["version-update:semver-major"]
+      # Follows the Node major in engines, which is raised by hand
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
       npm-security:
         applies-to: security-updates
         patterns: ["*"]
@@ -47,6 +55,7 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: docker-compose
     directory: /
@@ -67,6 +76,7 @@ updates:
     groups:
       docker-compose:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -86,3 +96,4 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
