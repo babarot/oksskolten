@@ -23,6 +23,10 @@ updates:
       # Follows the Node major in engines, which is raised by hand
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # typescript-eslint supports a TypeScript major well after its release,
+      # so a TypeScript major is a migration taken by hand
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
       # The missed-run recovery in server/cron.ts is built on
       # node-cron 3's behaviour
       - dependency-name: node-cron
