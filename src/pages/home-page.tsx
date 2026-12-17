@@ -133,7 +133,7 @@ export function HomePage() {
                 onKeyDown={handleKeyDown}
                 placeholder={t('home.placeholder')}
                 rows={2}
-                className="w-full resize-none bg-transparent text-text text-[15px] px-4 pt-4 pb-2 outline-none min-h-[60px] max-h-[150px] placeholder:text-muted"
+                className="w-full resize-none bg-transparent text-text text-[15px] px-4 pt-4 pb-2 outline-hidden min-h-[60px] max-h-[150px] placeholder:text-muted"
               />
               <div className="flex items-center justify-end px-3 pb-3">
                 <button

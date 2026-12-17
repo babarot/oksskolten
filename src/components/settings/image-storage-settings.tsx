@@ -316,7 +316,7 @@ export function ImageStorageSettings() {
                       onChange={e => { setHeaders(e.target.value); setClearHeaders(false) }}
                       placeholder={t('imageStorage.headersPlaceholder')}
                       rows={2}
-                      className="w-full rounded-lg border border-border bg-bg-input px-3 py-2 text-sm text-text placeholder:text-muted/50 outline-none focus:border-accent font-mono resize-none"
+                      className="w-full rounded-lg border border-border bg-bg-input px-3 py-2 text-sm text-text placeholder:text-muted/50 outline-hidden focus:border-accent font-mono resize-none"
                     />
                   )}
                 </div>

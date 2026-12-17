@@ -120,7 +120,7 @@ export function ApiTokenSettings() {
               value={name}
               onChange={e => setName(e.target.value)}
               placeholder={t('settings.tokenNamePlaceholder')}
-              className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent"
+              className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted focus:outline-hidden focus:ring-1 focus:ring-accent"
               onKeyDown={e => { if (e.key === 'Enter') void handleCreate() }}
             />
           </div>

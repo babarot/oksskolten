@@ -159,7 +159,7 @@ export function LoginPage({ onLogin }: { onLogin?: (token: string) => void }) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-bg-sidebar px-4 outline-none" ref={containerRef} tabIndex={-1}>
+    <div className="flex min-h-screen items-center justify-center bg-bg-sidebar px-4 outline-hidden" ref={containerRef} tabIndex={-1}>
       <div className="w-full max-w-sm rounded-2xl border border-border bg-bg shadow-lg p-8">
         <h1 className="mb-1.5 text-xl font-bold text-text select-none">{t('login.title')}</h1>
         <p className="mb-6 text-sm text-muted select-none">{t('login.subtitle')}</p>

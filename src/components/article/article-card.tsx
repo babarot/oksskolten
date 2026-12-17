@@ -132,7 +132,7 @@ function ListCard({ article, dateMode, indicatorStyle, showUnreadIndicator, show
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className={`article-card block w-full text-left border-b border-border py-3 px-4 md:px-6 transition-[background-color,transform,box-shadow,border-color] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit ${
+      className={`article-card block w-full text-left border-b border-border py-3 px-4 md:px-6 transition-[background-color,transform,box-shadow,border-color] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-xs select-none no-underline text-inherit ${
         indicatorStyle === 'line'
           ? `border-l-2 transition-[border-color] duration-500 ${showIndicator ? 'border-l-accent' : 'border-l-transparent'}`
           : ''
@@ -189,12 +189,12 @@ function GridCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit"
+      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-xs select-none no-underline text-inherit"
     >
       {showThumbnails && <LargeThumbnail src={article.og_image} articleUrl={article.url} />}
       <div className="p-3 overflow-hidden">
         <span
-          className={`text-[14px] line-clamp-2 break-words transition-colors duration-500 ${
+          className={`text-[14px] line-clamp-2 wrap-break-word transition-colors duration-500 ${
             isUnread ? 'font-semibold text-text' : 'font-normal text-muted'
           }`}
         >
@@ -235,7 +235,7 @@ function HeroCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPro
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit mb-4"
+      className="article-card block border border-border rounded-lg overflow-hidden transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-xs select-none no-underline text-inherit mb-4"
     >
       {showThumbnails && <LargeThumbnail src={article.og_image} articleUrl={article.url} />}
       <div className="p-4">
@@ -281,7 +281,7 @@ function SmallCard({ article, dateMode, showThumbnails, onClick }: ArticleCardPr
       href={href}
       data-original-url={originalUrl}
       onClick={handleClick}
-      className="article-card flex gap-3 border-b border-border py-2 px-4 md:px-6 transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-sm select-none no-underline text-inherit"
+      className="article-card flex gap-3 border-b border-border py-2 px-4 md:px-6 transition-[background-color,transform,box-shadow] duration-100 hover:bg-hover hover:-translate-y-px hover:shadow-xs select-none no-underline text-inherit"
     >
       {showThumbnails && <Thumbnail src={article.og_image} articleUrl={article.url} className="w-12 h-12" />}
       <div className="flex-1 min-w-0">

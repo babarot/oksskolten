@@ -176,7 +176,7 @@ export function SearchDialog({ onClose }: SearchDialogProps) {
       <DialogPortal>
         <DialogOverlay className="bg-bg-card md:bg-overlay" />
         <DialogPrimitive.Content
-          className="fixed inset-0 md:inset-auto md:top-[15vh] md:left-1/2 md:-translate-x-1/2 z-[70] w-full md:max-w-lg md:rounded-xl md:border border-border md:shadow-xl overflow-hidden select-none bg-bg-card flex flex-col"
+          className="fixed inset-0 md:inset-auto md:top-[15vh] md:left-1/2 md:-translate-x-1/2 z-70 w-full md:max-w-lg md:rounded-xl md:border border-border md:shadow-xl overflow-hidden select-none bg-bg-card flex flex-col"
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
           aria-describedby={undefined}
         >
@@ -185,8 +185,8 @@ export function SearchDialog({ onClose }: SearchDialogProps) {
           shouldFilter={false}
           className={[
             'flex flex-col h-full md:h-auto',
-            '[&_[cmdk-input-wrapper]]:border-0 [&_[cmdk-input-wrapper]]:bg-bg-subtle [&_[cmdk-input-wrapper]]:rounded-lg [&_[cmdk-input-wrapper]]:px-3',
-            'md:[&_[cmdk-input-wrapper]]:border-b md:[&_[cmdk-input-wrapper]]:border-border md:[&_[cmdk-input-wrapper]]:bg-transparent md:[&_[cmdk-input-wrapper]]:rounded-none md:[&_[cmdk-input-wrapper]]:px-4',
+            '**:[[cmdk-input-wrapper]]:border-0 **:[[cmdk-input-wrapper]]:bg-bg-subtle **:[[cmdk-input-wrapper]]:rounded-lg **:[[cmdk-input-wrapper]]:px-3',
+            'md:**:[[cmdk-input-wrapper]]:border-b md:**:[[cmdk-input-wrapper]]:border-border md:**:[[cmdk-input-wrapper]]:bg-transparent md:**:[[cmdk-input-wrapper]]:rounded-none md:**:[[cmdk-input-wrapper]]:px-4',
           ].join(' ')}
         >
           {/* Search header */}

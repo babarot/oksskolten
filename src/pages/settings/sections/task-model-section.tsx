@@ -194,7 +194,7 @@ function TaskModelRow({ task, t, configuredKeys, hasAnyTranslateKey }: { task: T
           onClick={() => { if (!task.providerValue || currentIsTranslateService) task.setProvider('anthropic') }}
           className={`flex-1 px-1.5 py-1 text-[11px] rounded transition-colors select-none ${
             task.providerValue && !currentIsTranslateService
-              ? 'bg-accent text-accent-text font-medium shadow-sm'
+              ? 'bg-accent text-accent-text font-medium shadow-xs'
               : 'text-muted hover:text-text'
           }`}
         >
@@ -206,7 +206,7 @@ function TaskModelRow({ task, t, configuredKeys, hasAnyTranslateKey }: { task: T
           disabled={!hasAnyTranslateKey}
           className={`flex-1 px-1.5 py-1 text-[11px] rounded transition-colors select-none ${
             task.providerValue && currentIsTranslateService
-              ? 'bg-accent text-accent-text font-medium shadow-sm'
+              ? 'bg-accent text-accent-text font-medium shadow-xs'
               : !hasAnyTranslateKey
                 ? 'text-muted/40 cursor-not-allowed'
                 : 'text-muted hover:text-text'
@@ -278,7 +278,7 @@ function ProviderButtons({ providers, selected, onSelect, t, configuredKeys }: {
             disabled={!isConfigured}
             className={`flex-1 px-1.5 py-1 text-[11px] rounded transition-colors select-none ${
               selected === p
-                ? 'bg-accent text-accent-text font-medium shadow-sm'
+                ? 'bg-accent text-accent-text font-medium shadow-xs'
                 : !isConfigured
                   ? 'text-muted/40 cursor-not-allowed'
                   : 'text-muted hover:text-text'

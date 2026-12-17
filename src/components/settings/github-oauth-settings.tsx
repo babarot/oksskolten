@@ -235,7 +235,7 @@ export function GitHubOAuthSettings() {
               } disabled:opacity-50`}
             >
               <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
                   config.enabled ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />

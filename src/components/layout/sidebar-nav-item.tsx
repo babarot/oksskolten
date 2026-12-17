@@ -14,7 +14,7 @@ export function SidebarNavItem({ icon: Icon, label, selected, badge, onClick, cl
   return (
     <button
       onClick={onClick}
-      className={`w-full text-left px-2 py-1.5 rounded-lg text-sm flex items-center justify-between outline-none transition-colors hover:bg-hover-sidebar ${
+      className={`w-full text-left px-2 py-1.5 rounded-lg text-sm flex items-center justify-between outline-hidden transition-colors hover:bg-hover-sidebar ${
         selected ? 'font-medium text-accent' : (className ?? 'text-text')
       }`}
     >

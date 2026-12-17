@@ -15,7 +15,7 @@ export function ChatLinkedArticle({ title, url, ogImage }: ChatLinkedArticleProp
       to={articleUrlToPath(url)}
       className="block rounded-xl overflow-hidden border border-border bg-bg-card hover:border-accent/40 transition-all no-underline text-inherit select-none group"
     >
-      <div className="relative w-full aspect-[2/1] overflow-hidden bg-bg-subtle">
+      <div className="relative w-full aspect-2/1 overflow-hidden bg-bg-subtle">
         {ogImage ? (
           <img
             src={ogImage}
@@ -35,9 +35,9 @@ export function ChatLinkedArticle({ title, url, ogImage }: ChatLinkedArticleProp
             )}
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
+        <div className="absolute inset-0 bg-linear-to-t from-black/60 via-black/20 to-transparent" />
         <div className="absolute bottom-0 left-0 right-0 p-4">
-          <h3 className="text-base font-semibold text-white leading-snug line-clamp-2 drop-shadow-sm">
+          <h3 className="text-base font-semibold text-white leading-snug line-clamp-2 drop-shadow-xs">
             {title}
           </h3>
           <div className="flex items-center gap-1.5 mt-1.5">

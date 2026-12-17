@@ -232,7 +232,7 @@ export function ReadingSection() {
                     <div className="w-full h-1.5 rounded-full bg-muted opacity-30" />
                     <div className="w-2/3 h-1.5 rounded-full bg-muted opacity-30" />
                   </div>
-                  <div className="absolute bottom-2 right-3 w-7 h-7 rounded-full bg-accent flex items-center justify-center shadow-sm">
+                  <div className="absolute bottom-2 right-3 w-7 h-7 rounded-full bg-accent flex items-center justify-center shadow-xs">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4c0-1.1.9-2 2-2h8a2 2 0 0 1 2 2z" />
                       <path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1" />
@@ -481,7 +481,7 @@ function KeybindingsEditor({
               onBlur={() => {
                 if (!draft[key]) setDraft(prev => ({ ...prev, [key]: keybindings[key] }))
               }}
-              className="w-10 h-8 text-center text-sm border border-border rounded bg-bg-card text-text focus:outline-none focus:ring-1 focus:ring-accent"
+              className="w-10 h-8 text-center text-sm border border-border rounded bg-bg-card text-text focus:outline-hidden focus:ring-1 focus:ring-accent"
             />
           </div>
         ))}
