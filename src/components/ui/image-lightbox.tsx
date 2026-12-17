@@ -12,7 +12,7 @@ export function ImageLightbox({ src, onClose }: ImageLightboxProps) {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 cursor-zoom-out animate-[fade-in_150ms_ease] overscroll-contain touch-none"
+      className="fixed inset-0 z-100 flex items-center justify-center bg-black/80 cursor-zoom-out animate-[fade-in_150ms_ease] overscroll-contain touch-none"
       onClick={onClose}
     >
       <img

@@ -222,7 +222,7 @@ export function DataSection() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm text-text truncate">{feed.name}</span>
-                          <span className="text-xs text-muted truncate flex-shrink-0">
+                          <span className="text-xs text-muted truncate shrink-0">
                             {formatHostname(feed.url)}
                           </span>
                         </div>

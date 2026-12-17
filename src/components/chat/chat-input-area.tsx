@@ -58,7 +58,7 @@ export function ChatInputArea({ variant, input, streaming, onInputChange, onSend
             placeholder={t('home.placeholder')}
             rows={1}
             disabled={streaming}
-            className="w-full resize-none bg-transparent text-text text-[15px] px-4 pt-3 pb-1 outline-none min-h-9 max-h-30 placeholder:text-muted"
+            className="w-full resize-none bg-transparent text-text text-[15px] px-4 pt-3 pb-1 outline-hidden min-h-9 max-h-30 placeholder:text-muted"
           />
           <div className="flex items-center justify-end px-3 pb-3">
             {sendButton}
@@ -79,7 +79,7 @@ export function ChatInputArea({ variant, input, streaming, onInputChange, onSend
           placeholder={t('chat.placeholder')}
           rows={1}
           disabled={streaming}
-          className="flex-1 resize-none bg-bg-input text-text text-sm rounded-lg px-3 py-2 outline-none focus:border-accent border border-border min-h-9 max-h-30"
+          className="flex-1 resize-none bg-bg-input text-text text-sm rounded-lg px-3 py-2 outline-hidden focus:border-accent border border-border min-h-9 max-h-30"
         />
         {sendButton}
       </div>

@@ -1,16 +1,110 @@
-@import 'typeface-tex-gyre-pagella';
-@import '@fontsource/noto-sans/400.css';
-@import '@fontsource/noto-sans/500.css';
-@import '@fontsource/noto-sans/600.css';
-@import '@fontsource/noto-sans/700.css';
-@import '@fontsource/noto-sans-jp/400.css';
-@import '@fontsource/noto-sans-jp/500.css';
-@import '@fontsource/noto-sans-jp/600.css';
-@import '@fontsource/noto-sans-jp/700.css';
+@import 'typeface-tex-gyre-pagella' layer(base);
+@import '@fontsource/noto-sans/400.css' layer(base);
+@import '@fontsource/noto-sans/500.css' layer(base);
+@import '@fontsource/noto-sans/600.css' layer(base);
+@import '@fontsource/noto-sans/700.css' layer(base);
+@import '@fontsource/noto-sans-jp/400.css' layer(base);
+@import '@fontsource/noto-sans-jp/500.css' layer(base);
+@import '@fontsource/noto-sans-jp/600.css' layer(base);
+@import '@fontsource/noto-sans-jp/700.css' layer(base);
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@plugin 'tailwindcss-animate';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+  The color tokens are the theme's own custom properties, which use-theme.ts
+  sets at runtime: Tailwind only generates utilities from them, inline,
+  and does not output them again (reference), which would make each
+  refer to itself
+*/
+@theme inline reference {
+  --color-bg: var(--color-bg);
+  --color-bg-card: var(--color-bg-card);
+  --color-bg-sidebar: var(--color-bg-sidebar);
+  --color-bg-header: var(--color-bg-header);
+  --color-bg-input: var(--color-bg-input);
+  --color-bg-subtle: var(--color-bg-subtle);
+  --color-bg-avatar: var(--color-bg-avatar);
+
+  --color-text: var(--color-text);
+  --color-muted: var(--color-muted);
+
+  --color-accent: var(--color-accent);
+  --color-accent-text: var(--color-accent-text);
+
+  --color-error: var(--color-error);
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-overlay: var(--color-overlay);
+  --color-border: var(--color-border);
+
+  --color-hover: var(--color-hover);
+  --color-hover-sidebar: var(--color-hover-sidebar);
+}
+
+@theme {
+  --font-sans:
+    Noto Sans, Noto Sans JP, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-logo:
+    TeX Gyre Pagella, Palatino, Palatino Linotype, Book Antiqua, Georgia, serif;
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+
+  @keyframes accordion-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-accordion-content-height);
+    }
+  }
+  @keyframes accordion-up {
+    from {
+      height: var(--radix-accordion-content-height);
+    }
+    to {
+      height: 0;
+    }
+  }
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* Tailwind CSS v4 dropped these from preflight; keep the v3 defaults */
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-gray-400);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 .scrollbar-none {
   -ms-overflow-style: none;

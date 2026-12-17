@@ -284,7 +284,7 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
         onDragStart={e => handleDragStart(e, feed, multiSelectedIds)}
         onDragEnd={handleDragEnd}
         onClick={e => handleFeedClick(e, feed)}
-        className={`w-full text-left ${indent ? 'pl-7' : 'pl-2'} pr-2 py-1.5 text-sm flex items-center justify-between outline-none transition-colors hover:bg-hover-sidebar ${
+        className={`w-full text-left ${indent ? 'pl-7' : 'pl-2'} pr-2 py-1.5 text-sm flex items-center justify-between outline-hidden transition-colors hover:bg-hover-sidebar ${
           isMultiSelected(feed.id)
             ? ''
             : 'rounded-lg'
@@ -421,7 +421,7 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
         >
           <button
             onClick={() => selectCategory(category.id)}
-            className={`w-full text-left px-2 py-1.5 rounded-lg text-sm flex items-center justify-between outline-none transition-colors hover:bg-hover-sidebar ${
+            className={`w-full text-left px-2 py-1.5 rounded-lg text-sm flex items-center justify-between outline-hidden transition-colors hover:bg-hover-sidebar ${
               isSelected ? 'font-medium text-accent' : 'text-text'
             }`}
           >
@@ -472,7 +472,7 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
 
       {/* Sidebar: permanent on md+, overlay drawer on mobile */}
       <div
-        className={`fixed top-0 left-0 bottom-0 w-[var(--sidebar-width)] z-50 md:z-20 border-r border-border flex flex-col transition-transform duration-200 ease-out select-none ${
+        className={`fixed top-0 left-0 bottom-0 w-(--sidebar-width) z-50 md:z-20 border-r border-border flex flex-col transition-transform duration-200 ease-out select-none ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         style={{ backgroundColor: 'var(--color-bg-sidebar)' }}

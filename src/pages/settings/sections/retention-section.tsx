@@ -141,7 +141,7 @@ export function RetentionSection() {
                 onChange={(e) => setLocalReadDays(e.target.value)}
                 onBlur={commitReadDays}
                 onKeyDown={(e) => { if (e.key === 'Enter') commitReadDays() }}
-                className="w-20 px-2 py-1 text-sm rounded-lg border border-border bg-bg-card text-text focus:outline-none focus:ring-1 focus:ring-accent"
+                className="w-20 px-2 py-1 text-sm rounded-lg border border-border bg-bg-card text-text focus:outline-hidden focus:ring-1 focus:ring-accent"
               />
               <span className="text-sm text-muted">{t('settings.retentionDays')}</span>
             </div>
@@ -159,7 +159,7 @@ export function RetentionSection() {
                 onChange={(e) => setLocalUnreadDays(e.target.value)}
                 onBlur={commitUnreadDays}
                 onKeyDown={(e) => { if (e.key === 'Enter') commitUnreadDays() }}
-                className="w-20 px-2 py-1 text-sm rounded-lg border border-border bg-bg-card text-text focus:outline-none focus:ring-1 focus:ring-accent"
+                className="w-20 px-2 py-1 text-sm rounded-lg border border-border bg-bg-card text-text focus:outline-hidden focus:ring-1 focus:ring-accent"
               />
               <span className="text-sm text-muted">{t('settings.retentionDays')}</span>
             </div>

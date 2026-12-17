@@ -53,7 +53,7 @@ export function SidebarMenu({ onClose }: SidebarMenuProps) {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
-            className="w-full text-left px-2 py-1.5 rounded-lg text-sm text-text flex items-center gap-2.5 hover:bg-hover-sidebar transition-colors outline-none"
+            className="w-full text-left px-2 py-1.5 rounded-lg text-sm text-text flex items-center gap-2.5 hover:bg-hover-sidebar transition-colors outline-hidden"
           >
             <Avatar seed={profile?.avatar_seed ?? null} name={accountName} sizeClass="w-7 h-7" textClass="text-xs" />
             <span className="truncate">{accountName}</span>

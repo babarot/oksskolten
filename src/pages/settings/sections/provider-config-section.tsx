@@ -48,7 +48,7 @@ export function ProviderConfigSection({ t, settings }: { t: TFunc; settings: Set
                 onClick={() => settings.setTranslateTargetLang(opt.value)}
                 className={`flex-1 px-2 py-1.5 text-xs rounded transition-colors select-none ${
                   (settings.translateTargetLang || '') === opt.value
-                    ? 'bg-accent text-accent-text font-medium shadow-sm'
+                    ? 'bg-accent text-accent-text font-medium shadow-xs'
                     : 'text-muted hover:text-text'
                 }`}
               >
@@ -128,7 +128,7 @@ function ApiProviderCard({ provider, t }: { provider: string; t: TFunc }) {
   const isConfigured = keyStatus?.configured
 
   return (
-    <div className="p-3 rounded-lg bg-bg-card border border-border space-y-2 min-h-[3rem]">
+    <div className="p-3 rounded-lg bg-bg-card border border-border space-y-2 min-h-12">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className={`w-2 h-2 rounded-full shrink-0 ${isConfigured ? 'bg-success' : 'bg-error'}`} />
@@ -216,7 +216,7 @@ function ClaudeCodeCard({ t }: { t: TFunc }) {
   }
 
   return (
-    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-[3rem] space-y-2">
+    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-12 space-y-2">
       <div className="flex items-center gap-2">
         <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot}`} />
         <span className="text-sm font-medium text-text select-none">{t(PROVIDER_LABELS['claude-code'])}</span>
@@ -351,7 +351,7 @@ function OllamaCard({ t }: { t: TFunc }) {
   const hasChanges = baseUrlInput !== savedBaseUrl || currentHeadersJson !== (savedHeadersJson || '')
 
   return (
-    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-[3rem] space-y-2">
+    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-12 space-y-2">
       <div className="flex items-center gap-2">
         <span className={`w-2 h-2 rounded-full shrink-0 ${testResult?.ok ? 'bg-success' : savedBaseUrl ? 'bg-warning' : 'bg-muted'}`} />
         <span className="text-sm font-medium text-text select-none">{t('provider.ollama')}</span>
@@ -533,7 +533,7 @@ function VllmCard({ t }: { t: TFunc }) {
   const hasChanges = baseUrlInput !== savedBaseUrl || !!apiKeyInput
 
   return (
-    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-[3rem] space-y-2">
+    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-12 space-y-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className={`w-2 h-2 rounded-full shrink-0 ${testResult?.ok ? 'bg-success' : savedBaseUrl ? 'bg-warning' : 'bg-muted'}`} />
