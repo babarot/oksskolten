@@ -1,5 +1,8 @@
 changelog/skip:
-  - all:
+  # Dependabot sets this label on its own pull requests; sync-labels
+  # would remove it from those that change package.json
+  - any:
+    - head-branch: ['^dependabot/']
     - changed-files:
       - all-globs-to-all-files:
         - '!server/**'
