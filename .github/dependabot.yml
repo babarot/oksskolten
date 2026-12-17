@@ -42,6 +42,8 @@ updates:
         patterns: ["vitest", "@vitest/*"]
       typescript:
         patterns: ["typescript", "@typescript-eslint/*"]
+      simplewebauthn:
+        patterns: ["@simplewebauthn/*"]
       npm:
         patterns: ["*"]
         update-types: ["minor", "patch"]
