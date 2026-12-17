@@ -1,7 +1,7 @@
 # Synced from babarot/github-config. Version updates wait 7 days after
-# a release, as .npmrc does for npm; security updates do not wait.
-# Minor and patch updates come grouped, one pull request for each
-# ecosystem, and each major comes on its own.
+# a release; security updates do not wait. Minor and patch updates come
+# grouped, one pull request for each ecosystem, and each major comes on
+# its own, except for the packages grouped below.
 # Labels are managed by github-config, which deletes the labels it does
 # not define, so every update sets ones it defines. changelog/skip keeps
 # the updates out of the release notes.
@@ -20,28 +20,35 @@ updates:
       - dependencies
       - changelog/skip
     ignore:
+      # Follows the Node major in engines, which is raised by hand
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
       # The missed-run recovery in server/cron.ts is built on
       # node-cron 3's behaviour
       - dependency-name: node-cron
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/node-cron"
         update-types: ["version-update:semver-major"]
-      # Follows the Node major in engines, which is raised by hand
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
       # The client follows the Meilisearch server, which takes patches
       # only; its 0.x minors break the API
       - dependency-name: meilisearch
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
-      # Packages that peer-depend on each other's majors come together,
-      # majors included; a group earlier in the list takes a package first
+      # Packages whose majors depend on each other come together, majors
+      # included. Dependabot puts a package in the first group it matches,
+      # so these come before the minor and patch group.
       vite:
-        patterns: ["vite", "@vitejs/*", "vite-plugin-pwa"]
+        patterns: ["vite", "@vitejs/*", "vite-plugin-*"]
       vitest:
         patterns: ["vitest", "@vitest/*"]
       typescript:
-        patterns: ["typescript", "@typescript-eslint/*"]
+        patterns: ["typescript", "typescript-eslint", "@typescript-eslint/*"]
+      eslint:
+        patterns: ["eslint", "@eslint/*", "@eslint-community/*", "eslint-plugin-*"]
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      tailwindcss:
+        patterns: ["tailwindcss", "@tailwindcss/*"]
       simplewebauthn:
         patterns: ["@simplewebauthn/*"]
       npm:
