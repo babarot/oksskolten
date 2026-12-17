@@ -51,7 +51,7 @@
     "feedsmith": "^2.9.0",
     "framer-motion": "^12.34.3",
     "highlight.js": "^11.11.1",
-    "jsdom": "^28.1.0",
+    "jsdom": "^31.0.1",
     "libsql": "^0.5.0",
     "lucide-react": "^0.575.0",
     "marked-highlight": "^2.2.3",
