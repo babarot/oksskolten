@@ -89,7 +89,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.4.20",
     "dompurify": "^3.3.1",
-    "eslint": "^8.57.1",
+    "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.0.1",
     "marked": "^17.0.3",
     "pino-pretty": "^13.1.3",
