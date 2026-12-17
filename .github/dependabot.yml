@@ -15,6 +15,11 @@ updates:
       default-days: 7
     labels:
       - dependencies
+    ignore:
+      # The missed-run recovery in server/cron.ts is built on
+      # node-cron 3's behaviour
+      - dependency-name: node-cron
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns: ["*"]
@@ -35,6 +40,10 @@ updates:
       default-days: 7
     labels:
       - dependencies
+    ignore:
+      # Node follows engines in package.json, which is raised by hand
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     groups:
       docker:
         patterns: ["*"]
@@ -50,6 +59,11 @@ updates:
       default-days: 7
     labels:
       - dependencies
+    ignore:
+      # A Meilisearch minor version can change the format of the index
+      # on disk, so only patch releases are taken on their own
+      - dependency-name: getmeili/meilisearch
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       docker-compose:
         patterns: ["*"]
