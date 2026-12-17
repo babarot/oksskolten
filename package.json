@@ -104,5 +104,10 @@
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "feedsmith": {
+      "fast-xml-parser": "5.12.1"
+    }
   }
 }
