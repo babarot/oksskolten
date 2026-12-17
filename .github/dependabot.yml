@@ -28,6 +28,14 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
     groups:
+      # Packages that peer-depend on each other's majors come together,
+      # majors included; a group earlier in the list takes a package first
+      vite:
+        patterns: ["vite", "@vitejs/*", "vite-plugin-pwa"]
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      typescript:
+        patterns: ["typescript", "@typescript-eslint/*"]
       npm:
         patterns: ["*"]
         update-types: ["minor", "patch"]
