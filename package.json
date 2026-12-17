@@ -39,7 +39,7 @@
     "@radix-ui/react-slot": "^1.2.4",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@radix-ui/react-visually-hidden": "^1.2.4",
-    "@simplewebauthn/browser": "^13.2.2",
+    "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^13.2.3",
     "arctic": "^3.7.0",
     "bcryptjs": "^3.0.3",
