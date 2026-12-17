@@ -58,7 +58,7 @@
     "meilisearch": "^0.55.0",
     "minidenticons": "^4.2.1",
     "node-cron": "^3.0.3",
-    "openai": "^6.25.0",
+    "openai": "^7.72.0",
     "piscina": "^5.1.4",
     "react-simple-code-editor": "^0.14.1",
     "sonner": "^2.0.7",
