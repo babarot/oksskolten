@@ -53,6 +53,12 @@ describe('getGeminiClient', () => {
     expect(client).toBeDefined()
   })
 
+  it('pins the v1beta API, which serves the -preview models', () => {
+    mockGetSetting.mockReturnValue('gemini-key-v1beta')
+    const client = getGeminiClient() as unknown as { opts: Record<string, unknown> }
+    expect(client.opts).toEqual({ apiKey: 'gemini-key-v1beta', apiVersion: 'v1beta' })
+  })
+
   it('caches client for same key', () => {
     mockGetSetting.mockReturnValue('gemini-key')
     const c1 = getGeminiClient()

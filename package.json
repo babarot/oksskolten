@@ -27,7 +27,7 @@
     "@fastify/static": "^11.0.0",
     "@fontsource/noto-sans": "^5.2.10",
     "@fontsource/noto-sans-jp": "^5.2.9",
-    "@google/genai": "^1.43.0",
+    "@google/genai": "^3.9.0",
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@mozilla/readability": "^0.6.0",
     "@radix-ui/react-alert-dialog": "^1.1.15",

@@ -9,7 +9,9 @@ export function getGeminiClient(): GoogleGenAI {
   const key = getSetting('api_key.gemini') || ''
   if (cachedClient && key === cachedKey) return cachedClient
   cachedKey = key
-  cachedClient = new GoogleGenAI({ apiKey: key })
+  // @google/genai 3 defaults to the v1 API, which does not serve the
+  // -preview models offered in shared/models.ts; v1beta serves all of them
+  cachedClient = new GoogleGenAI({ apiKey: key, apiVersion: 'v1beta' })
   return cachedClient
 }
 
