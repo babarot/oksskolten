@@ -10,8 +10,7 @@ interface HintBannerProps {
 export function HintBanner({ storageKey, children }: HintBannerProps) {
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(storageKey) === '1')
 
-  if (dismissed) return null
-
+  // No early return when dismissed: AnimatePresence must stay mounted to play the exit animation.
   const handleDismiss = () => {
     localStorage.setItem(storageKey, '1')
     setDismissed(true)
