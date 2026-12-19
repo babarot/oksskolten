@@ -121,7 +121,7 @@ updates:
       - changelog/skip
     # These workflows are synced from github-config and updated there
     exclude-paths:
-      - .github/workflows/jactionlint.yaml
+      - .github/workflows/arbitre.yaml
       - .github/workflows/pr-labeler.yaml
     groups:
       github-actions:
