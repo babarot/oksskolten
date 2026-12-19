@@ -5,7 +5,8 @@ import { FormField } from '../components/ui/form-field'
 import { useI18n } from '../lib/i18n'
 import { useDarkMode } from '../hooks/use-dark-mode'
 import { useTheme } from '../hooks/use-theme'
-import { Fingerprint, Github } from 'lucide-react'
+import { Fingerprint } from 'lucide-react'
+import { GithubIcon } from '../components/ui/github-icon'
 import { SetupPage } from './setup-page'
 
 interface AuthMethods {
@@ -185,7 +186,7 @@ export function LoginPage({ onLogin }: { onLogin?: (token: string) => void }) {
                 disabled={githubLoading}
                 className={`w-full flex items-center justify-center gap-2 rounded-lg border border-border bg-bg-card px-4 py-2.5 text-sm font-medium text-text transition-colors hover:bg-hover disabled:opacity-50 select-none${showPasskey ? ' mt-2' : ''}`}
               >
-                <Github size={18} />
+                <GithubIcon size={18} />
                 {githubLoading ? t('login.loading') : t('login.github')}
               </button>
             )}
