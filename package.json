@@ -21,7 +21,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@fastify/jwt": "^10.0.0",
-    "@fastify/multipart": "^10.1.9",
+    "@fastify/multipart": "^10.1.10",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^11.0.0",
     "@fontsource/noto-sans": "^5.2.10",
@@ -50,7 +50,7 @@
     "feedsmith": "^3.1.0",
     "framer-motion": "^15.0.2",
     "highlight.js": "^11.11.1",
-    "jsdom": "^31.2.0",
+    "jsdom": "^31.3.0",
     "libsql": "^0.5.0",
     "lucide-react": "^1.91.0",
     "marked-highlight": "^2.2.3",
@@ -63,7 +63,7 @@
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.5.0",
     "tailwindcss-animate": "^1.0.7",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "turndown": "^7.2.2",
     "typeface-tex-gyre-pagella": "^1.1.13",
     "zod": "^4.3.6"
