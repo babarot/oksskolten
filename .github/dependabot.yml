@@ -123,6 +123,7 @@ updates:
     exclude-paths:
       - .github/workflows/arbitre.yaml
       - .github/workflows/pr-labeler.yaml
+      - .github/workflows/regomark.yaml
     groups:
       github-actions:
         patterns: ["*"]
