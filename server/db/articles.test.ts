@@ -428,6 +428,52 @@ describe('score persistence', () => {
     expect(article.score).toBeLessThan(1)
   })
 
+  it('recalculateScores survives unparseable and future dates', () => {
+    const feed = seedFeed()
+    // Empty-string dates: non-NULL, so COALESCE over raw columns picks them and
+    // julianday('') yields NULL -> NULL score -> NOT NULL constraint aborts the
+    // whole UPDATE. A single such row used to block every other article.
+    const poison = seedArticle(feed.id, { url: 'https://example.com/poison' })
+    getDb().prepare(
+      "UPDATE articles SET read_at = '', published_at = '', fetched_at = '' WHERE id = ?",
+    ).run(poison)
+
+    // Far-future date: age goes negative and 1 + age*0.05 hits 0 -> division by zero.
+    const future = seedArticle(feed.id, { url: 'https://example.com/future' })
+    getDb().prepare(
+      "UPDATE articles SET published_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+400 days') WHERE id = ?",
+    ).run(future)
+
+    const healthy = seedArticle(feed.id, { url: 'https://example.com/healthy' })
+    // Published right now: decay is at its maximum (1.0), the ceiling any
+    // article can reach.
+    const fresh = seedArticle(feed.id, { url: 'https://example.com/fresh' })
+    getDb().prepare(
+      "UPDATE articles SET published_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+    ).run(fresh)
+
+    markArticleLiked(poison, true)
+    markArticleLiked(future, true)
+    markArticleLiked(healthy, true)
+    markArticleLiked(fresh, true)
+
+    expect(() => recalculateScores()).not.toThrow()
+
+    const { articles } = getArticles({ limit: 100, offset: 0 })
+    for (const id of [poison, future, healthy]) {
+      const score = articles.find(a => a.id === id)!.score
+      expect(score).not.toBeNull()
+      expect(Number.isFinite(score)).toBe(true)
+      expect(score).toBeGreaterThan(0)
+    }
+    // Future-dated items are clamped to "brand new", never boosted above it.
+    const futureScore = articles.find(a => a.id === future)!.score
+    const freshScore = articles.find(a => a.id === fresh)!.score!
+    // Tolerance, not exact equality: `fresh` ages by a fraction of a second
+    // between INSERT and recalculation, so it sits a hair under the ceiling.
+    expect(futureScore).toBeLessThanOrEqual(freshScore + 1e-3)
+  })
+
   it('updateScore updates a single article immediately', () => {
     const feed = seedFeed()
     const id = seedArticle(feed.id, { url: 'https://example.com/s3' })
