@@ -352,6 +352,7 @@ const dict = {
   'settings.languageJa': { ja: '日本語', en: 'Japanese', zh: '日语' },
   'settings.languageEn': { ja: '英語', en: 'English', zh: '英语' },
   'settings.languageZh': { ja: '中国語', en: 'Chinese', zh: '简体中文' },
+  'settings.languageRu': { ja: 'ロシア語', en: 'Russian', zh: '俄语' },
 
   // Translation target language
   'settings.translateTargetLang': { ja: '翻訳先言語', en: 'Translation language', zh: '翻译目标语言'},

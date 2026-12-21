@@ -970,6 +970,17 @@ describe('PATCH /api/settings/preferences', () => {
     expect(res.json()['translate.target_lang']).toBe('zh')
   })
 
+  it('updates translate.target_lang to ru', async () => {
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings/preferences',
+      headers: json,
+      payload: { 'translate.target_lang': 'ru' },
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()['translate.target_lang']).toBe('ru')
+  })
+
   it('returns 400 for invalid enum value', async () => {
     const res = await app.inject({
       method: 'PATCH',
