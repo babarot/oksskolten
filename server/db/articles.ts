@@ -42,8 +42,14 @@ function scoreExpr(prefix: string, opts?: { searchBoost?: boolean }): string {
     + (CASE WHEN ${p}full_text_translated IS NOT NULL THEN 3 ELSE 0 END)
     + (CASE WHEN ${p}read_at IS NOT NULL THEN 2 ELSE 0 END)
   )`
-  const decay = `(1.0 / (1.0 + (julianday('now') - julianday(
-    COALESCE(${p}read_at, ${p}published_at, ${p}fetched_at)
+  // COALESCE over julianday(), not over the raw columns: a feed can store a
+  // non-NULL but unparseable date ('' is the common one), and julianday() turns
+  // that into NULL, which propagates to a NULL score and trips the NOT NULL
+  // constraint — aborting the whole recalculation UPDATE, not just that row.
+  // MAX(0, ...) clamps future-dated items (dblp publishes ahead) so age never
+  // goes negative; without it a date >20 days out makes the denominator 0.
+  const decay = `(1.0 / (1.0 + MAX(0.0, julianday('now') - COALESCE(
+    julianday(${p}read_at), julianday(${p}published_at), julianday(${p}fetched_at), julianday('now')
   )) * ${SCORE_DECAY_FACTOR}))`
   const boost = opts?.searchBoost ? ` * ${SEARCH_BOOST_FACTOR}` : ''
   return `(${engagement} * ${decay}${boost})`
