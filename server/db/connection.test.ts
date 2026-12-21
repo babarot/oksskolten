@@ -1,10 +1,33 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { setupTestDb } from '../__tests__/helpers/testDb.js'
-import { bindNamedParams, runNamed, getNamed, allNamed, getDb, runMigrations } from './connection.js'
+import { bindNamedParams, runNamed, getNamed, allNamed, getDb, runMigrations, _resetDb } from './connection.js'
 import { createFeed } from './feeds.js'
 
 beforeEach(() => {
   setupTestDb()
+})
+
+// --- local database pragmas ---
+
+describe('openDb pragmas for a local file', () => {
+  it('waits for a busy database and pairs WAL with synchronous=NORMAL', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oksskolten-db-'))
+    try {
+      _resetDb(`file:${path.join(dir, 'rss.db')}`)
+      const pragma = (name: string) =>
+        Object.values(getDb().prepare(`PRAGMA ${name}`).get() as Record<string, unknown>)[0]
+      expect(pragma('journal_mode')).toBe('wal')
+      expect(pragma('busy_timeout')).toBe(5000)
+      // 1 = NORMAL
+      expect(pragma('synchronous')).toBe(1)
+    } finally {
+      setupTestDb()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 // --- bindNamedParams ---

@@ -32,6 +32,14 @@ function openDb(dbUrl: string) {
     : new Database(dbUrl)
   if (!remote) {
     instance.pragma('journal_mode = WAL')
+    // The file can have more than one writer at a time (the server's fetch
+    // cycle and other processes that open the same database). Without
+    // busy_timeout a write that meets another writer's transaction throws
+    // SQLITE_BUSY at once instead of waiting for the lock. synchronous=NORMAL
+    // is the usual pairing with WAL: durable across app crashes, only the last
+    // transaction is at risk on an OS-level crash.
+    instance.pragma('busy_timeout = 5000')
+    instance.pragma('synchronous = NORMAL')
   }
   instance.pragma('foreign_keys = ON')
   // Limit SQLite internal heap growth to prevent native memory accumulation.
