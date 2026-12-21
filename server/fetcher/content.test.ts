@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { parseHtml } from './contentWorker.js'
+import { parseHtml, citationNameToDisplay } from './contentWorker.js'
 import { extractAnchoredContentHtml, isBotBlockPage, stripHeavyTags } from './content.js'
 import { convertHtmlToMarkdown, markdownToExcerpt } from './markdown-utils.js'
 
@@ -23,12 +23,13 @@ vi.mock('../lib/cleaner/content-scorer.js', () => ({
 // Test data
 // ---------------------------------------------------------------------------
 
-function articleHtml(body: string, opts?: { ogImage?: string; title?: string }) {
+function articleHtml(body: string, opts?: { ogImage?: string; title?: string; citationAuthors?: string[] }) {
   return `<!DOCTYPE html>
 <html>
 <head>
   <title>${opts?.title ?? 'Test'}</title>
   ${opts?.ogImage ? `<meta property="og:image" content="${opts.ogImage}"/>` : ''}
+  ${(opts?.citationAuthors ?? []).map(a => `<meta name="citation_author" content="${a}"/>`).join('\n  ')}
 </head>
 <body>
   <article>
@@ -56,6 +57,41 @@ describe('parseHtml', () => {
 
     expect(result.fullText).toContain('test article')
     expect(result.fullText.length).toBeGreaterThan(0)
+  })
+
+  it('prepends citation_author names when the body has no author line', async () => {
+    // Readability drops link-dense author blocks (arXiv abs pages), so the
+    // extracted body can lose every name. Highwire meta tags survive.
+    const html = articleHtml(
+      '<p>Motion planning for autonomous vehicles needs enough prose to extract.</p>',
+      { citationAuthors: ['Halder, Patrick', 'Kiltz, Lothar'] },
+    )
+
+    const result = parseHtml({ html, articleUrl: 'https://arxiv.org/abs/2604.20428v3' })
+
+    expect(result.fullText).toContain('Authors: Patrick Halder; Lothar Kiltz')
+    // Excerpt stays the abstract, not the author list.
+    expect(result.excerpt).not.toContain('Halder')
+  })
+
+  it('does not duplicate authors when the body already has an author line', async () => {
+    const html = articleHtml(
+      '<p>Authors:[Patrick Halder](https://arxiv.org/a/halder)</p>'
+      + '<p>Motion planning for autonomous vehicles needs enough prose to extract.</p>',
+      { citationAuthors: ['Halder, Patrick'] },
+    )
+
+    const result = parseHtml({ html, articleUrl: 'https://arxiv.org/abs/2604.20428v3' })
+
+    expect(result.fullText).not.toContain('Authors: Patrick Halder;')
+    expect(result.fullText.match(/Authors:/g)).toHaveLength(1)
+  })
+
+  it('flips citation names to display order, leaving ambiguous forms alone', () => {
+    expect(citationNameToDisplay('Halder, Patrick')).toBe('Patrick Halder')
+    expect(citationNameToDisplay('Yu, Qiao')).toBe('Qiao Yu')
+    expect(citationNameToDisplay('Patrick Halder')).toBe('Patrick Halder')
+    expect(citationNameToDisplay('Halder, Patrick, Jr.')).toBe('Halder, Patrick, Jr.')
   })
 
   it('extracts og:image from meta tag', async () => {

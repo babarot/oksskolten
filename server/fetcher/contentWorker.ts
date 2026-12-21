@@ -44,6 +44,20 @@ turndown.addRule('barePreBlock', {
   },
 })
 
+/**
+ * Highwire citation tags carry "Surname, Given", while the page itself and
+ * arXiv's API show names in display order. Flip on a single comma so every
+ * author line in the DB has one shape and names can be matched directly.
+ * Anything else (no comma, or a suffix like "Halder, Patrick, Jr.") is left
+ * alone rather than guessed at.
+ */
+export function citationNameToDisplay(name: string): string {
+  const parts = name.split(',')
+  if (parts.length !== 2) return name.trim()
+  const [family, given] = parts.map(p => p.trim())
+  return family && given ? `${given} ${family}` : name.trim()
+}
+
 export interface ParseHtmlInput {
   html: string
   articleUrl: string
@@ -72,6 +86,17 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
     .querySelector('meta[property="og:title"]')
     ?.getAttribute('content')?.trim() || null
   const htmlTitle = metaDoc.querySelector('title')?.textContent?.trim() || null
+
+  // Highwire Press citation tags (arXiv, bioRxiv, ACM, IEEE, Springer, most
+  // journals) in canonical "Surname, Given" form. Read here, before any DOM
+  // mutation, because Readability drops author blocks: on an arXiv abs page
+  // `div.authors` is almost entirely <a> elements, so it loses to link-density
+  // scoring whenever it falls outside the winning candidate. Used below as a
+  // fallback when the extracted body ended up with no author line at all.
+  const citationAuthors = Array.from(metaDoc.querySelectorAll('meta[name="citation_author"]'))
+    .map(m => m.getAttribute('content')?.trim())
+    .filter((v): v is string => !!v)
+    .map(citationNameToDisplay)
 
   // Phase 1: pre-clean (safe element removal before Readability)
   const domForCleaning = new JSDOM(html, { url: articleUrl, virtualConsole: vc })
@@ -143,7 +168,15 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
     /\[([^\]]*(?:\n[^\]]*)+)\]\(([^)]+)\)/g,
     (_m, text, url) => `[${text.replace(/\s*\n\s*/g, ' ').trim()}](${url})`,
   )
+  // Excerpt is computed from the body alone — the author line below is
+  // metadata, and prepending it would push the abstract out of the preview.
   const excerpt = markdownToExcerpt(fullText)
+
+  // "; " rather than ", " so a name that kept its own comma (an unflipped
+  // suffix form) can't be mistaken for two authors.
+  if (citationAuthors.length > 0 && !/^\s*Authors:/m.test(fullText)) {
+    fullText = `Authors: ${citationAuthors.join('; ')}\n\n${fullText}`
+  }
 
   const title = article?.title || ogTitle || htmlTitle
   return { fullText, ogImage, excerpt, title }
