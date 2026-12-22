@@ -18,6 +18,10 @@ function spawnClaudeCode(
     '--include-partial-messages',
     '--output-format', 'stream-json',
     '--model', model,
+    // Summaries and translations need no tools, and the prompt carries untrusted
+    // article text while permission checks are skipped.
+    '--tools', '',
+    '--strict-mcp-config',
     '--no-session-persistence',
     '--dangerously-skip-permissions',
   ]
