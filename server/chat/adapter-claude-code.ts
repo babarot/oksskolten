@@ -77,15 +77,18 @@ export async function runClaudeCodeTurn(params: ChatTurnParams): Promise<RunChat
   const args = [
     '-p',
     '--verbose',
-    '--mcp-debug',
     '--include-partial-messages',
     '--output-format', 'stream-json',
     '--model', model,
     '--system-prompt', system,
+    // Only the reader's own MCP tools. An allowlist, because a denylist misses
+    // tools added to the CLI later, and without --strict-mcp-config the CLI
+    // also loads the MCP connectors of the logged-in claude.ai account.
+    '--tools', '',
+    '--strict-mcp-config',
     '--mcp-config', JSON.stringify(mcpConfig),
     '--no-session-persistence',
     '--dangerously-skip-permissions',
-    '--disallowedTools', 'Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,NotebookEdit,Agent',
   ]
 
   return new Promise<RunChatTurnResult>((resolve, reject) => {
