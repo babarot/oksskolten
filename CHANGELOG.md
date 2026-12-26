@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.6.1](https://github.com/babarot/oksskolten/compare/v0.6.0...v0.6.1) - 2026-12-26
+
+### Bug fixes
+- Update npm dependencies to fix Dependabot alerts by @babarot in https://github.com/babarot/oksskolten/pull/162
+- Play the HintBanner exit animation on dismiss by @babarot in https://github.com/babarot/oksskolten/pull/221
+### Improvements
+- Let CSS selector inference use any configured LLM provider by @babarot in https://github.com/babarot/oksskolten/pull/213
+
 ## [v0.6.0](https://github.com/babarot/oksskolten/compare/v0.5.2...v0.6.0) - 2026-12-16
 ### New Features
 - Add CRON_ENABLED to turn off scheduled jobs by @babarot in https://github.com/babarot/oksskolten/pull/155
