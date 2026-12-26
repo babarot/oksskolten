@@ -86,7 +86,7 @@ const PREF_ALLOWED: Record<PrefKey, string[] | null> = {
   'translate.provider': ['anthropic', 'gemini', 'openai', 'claude-code', 'ollama', 'vllm', 'google-translate', 'deepl'],
   'translate.model': getAllModelValues(),
   'translate.max_tokens': null,
-  'translate.target_lang': ['ja', 'en', 'zh'],
+  'translate.target_lang': ['ja', 'en', 'zh', 'ru'],
   'ollama.base_url': null,
   'ollama.custom_headers': null,
   'vllm.base_url': null,
