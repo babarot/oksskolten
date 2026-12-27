@@ -398,7 +398,8 @@ flowchart TD
     subgraph Step2 [Step 2: RSS Bridge findfeed]
         S2{"RSS_BRIDGE_URL<br/>configured?"}
         S2 -- Yes --> S2b["Query Bridge with<br/>?action=findfeed"]
-        S2b --> S2c{"Feed<br/>found?"}
+        S2b --> S2d["Fetch the returned feeds<br/>via Bridge"]
+        S2d --> S2c{"Article URLs<br/>under original<br/>domain?"}
     end
 
     S2 -- No --> S3
@@ -430,6 +431,15 @@ flowchart TD
 3. If Content-Type is XML/Atom, save as `rss_url`
 4. If an RSS URL is found, fetch the feed itself to retrieve the feed title
 
+#### Step 2 Details (RSS Bridge findfeed)
+
+Each bridge decides by itself whether it matches a URL, and some match by the path alone, whatever the site. A result is therefore used only when its articles are on the site:
+
+1. Query `?action=findfeed` (10-second timeout). The returned URLs are relative to RSS Bridge, so resolve them against `RSS_BRIDGE_URL`. Discard those that lead anywhere else
+2. Fetch the first 5 feeds at the same time (10-second timeout, the same as for scheduled fetches)
+3. Save the first one, in the order of RSS Bridge, with at least one article URL on the host of the entered URL or on a subdomain of it
+
+Otherwise the result is "not found", and Step 3 runs. This includes a feed without articles, a bridge that fails (it answers with HTTP 200 and one entry that links to RSS Bridge itself), and an RSS Bridge that cannot be reached. A correct feed whose articles are on another domain is not used either: `telegram.me/<name>` links to `t.me`, for example, so `t.me/<name>` has to be entered. RSS Bridge caches failures too, so trying again helps only after its cache has expired.
 
 ### CssSelectorBridge Auto-Inference (Step 3 Details)
 
