@@ -24,11 +24,6 @@ interface AuthorName {
   family: string[]
 }
 
-interface NameMatch {
-  start: number
-  end: number
-}
-
 /** Lowercase words without accents. CJK text has no spaces, so each character is a word. */
 function toWords(text: string): string[] {
   const plain = text.normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFC').toLowerCase()
@@ -41,41 +36,50 @@ function visibleText(line: string): string {
     // The spaces keep a link's text apart from a name that follows it directly.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, ' $1 ')
     .replace(/<[^>]*>/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
 }
 
 /** Takes the raw meta value, whose comma tells the family name from the given one. */
 function parseName(raw: string): AuthorName {
-  const [family, given] = raw.split(',')
-  if (given?.trim()) return { family: toWords(family), given: toWords(given) }
+  const [family, given] = raw.split(',').map(part => part.trim())
+  // "Halder, PJ" gives initials, not a name.
+  if (given) return { family: toWords(family), given: /^[A-Z]{2,3}$/.test(given) ? toWords([...given].join(' ')) : toWords(given) }
   const words = toWords(raw)
   return { family: words.slice(-1), given: words.slice(0, -1) }
 }
 
-function wordsAt(words: string[], start: number, expected: string[]): boolean {
-  return expected.every((word, i) => {
-    const actual = words[start + i]
-    // An affiliation mark ("Halder<sup>a</sup>") is glued to the end of a name.
-    return actual === word || (i === expected.length - 1 && actual?.slice(0, -1) === word)
-  })
+/** "Patrick John" also matches "P" and "PJ", and "P" matches "Patrick". */
+function isGivenName(word: string | undefined, given: string[]): boolean {
+  if (!word) return false
+  const [first] = given
+  return word === first
+    || word === first[0]
+    || word === given.map(name => name[0]).join('')
+    || (first.length === 1 && word[0] === first)
 }
 
-/** "Patrick" also matches "P" and "PJ", in either direction. */
-function sameGivenName(a: string, b: string | undefined): boolean {
-  if (!b) return false
-  return a === b || (a[0] === b[0] && Math.min(a.length, b.length) <= 2)
-}
-
-function findName(words: string[], { given, family }: AuthorName): NameMatch | null {
+/** Index of the word where the name starts, or null when it is not there. */
+function findName(words: string[], { given, family }: AuthorName): number | null {
   if (family.length === 0) return null
-  for (let i = 0; i + family.length <= words.length; i++) {
-    if (!wordsAt(words, i, family)) continue
-    const end = i + family.length
-    if (given.length === 0) return { start: i, end }
+  const last = family.length - 1
+  for (let i = 0; i + last < words.length; i++) {
+    if (!family.slice(0, last).every((word, k) => words[i + k] === word)) continue
+    const exact = words[i + last] === family[last]
+    // An affiliation mark ("Halder<sup>a</sup>") is glued to the end of a name.
+    if (!exact && words[i + last].slice(0, -1) !== family[last]) continue
+    if (given.length === 0) {
+      if (exact) return i
+      continue
+    }
+    // With a mark, a short name looks like a common word ("Ma" and "may"), so
+    // an initial is not enough to tell them apart.
+    const needsFullGiven = !exact && family[last].length < 4
+    const matches = (word: string | undefined) => (needsFullGiven ? word === given[0] : isGivenName(word, given))
     // Look past middle names, which either side may leave out.
     for (let back = 1; back <= given.length + 1; back++) {
-      if (sameGivenName(given[0], words[i - back])) return { start: i - back, end }
+      if (matches(words[i - back])) return i - back
     }
-    if (sameGivenName(given[0], words[end])) return { start: i, end: end + 1 }
+    if (matches(words[i + family.length])) return i
   }
   return null
 }
@@ -91,14 +95,14 @@ export function hasByline(markdown: string, citationAuthors: string[]): boolean 
     if (!beforeBody && !labeled) continue
 
     const words = toWords(visibleText(line))
-    const matches = authors.map(author => findName(words, author))
-    const found = matches.filter(match => match !== null)
+    const starts = authors.map(author => findName(words, author))
+    const found = starts.filter(start => start !== null)
     if (labeled && found.length > 0) return true
     if (!beforeBody) continue
 
-    if (found.some(match => match.start <= MAX_LEAD_WORDS)) {
-      matches.forEach((match, i) => {
-        if (match) seen.add(i)
+    if (found.some(start => start <= MAX_LEAD_WORDS)) {
+      starts.forEach((start, i) => {
+        if (start !== null) seen.add(i)
       })
       // Most, not all: one name lost in extraction must not repeat all the
       // others, while "First Author et al." still needs the full line.

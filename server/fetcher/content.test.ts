@@ -104,6 +104,11 @@ describe('parseHtml', () => {
       ['different accents', '<p>Jose Garcia</p>', ['García, José']],
       ['a CJK name without a space', '<p>山田太郎</p>', ['山田 太郎']],
       ['all but one of the authors', '<p>Lothar Kiltz, Ada Byron</p>', [...two, 'Byron, Ada']],
+      ['a title that starts with "Abstract"', '<p>Abstract Meaning Representation Parsing</p><p>Patrick Halder, Lothar Kiltz</p>', two],
+      ['a table of contents before it', '<ul><li>Abstract</li><li>Results</li></ul><p>Patrick Halder, Lothar Kiltz</p>', two],
+      ['a short family name with an affiliation mark', '<p>Wei Ma<sup>a</sup></p>', ['Ma, Wei']],
+      ['initials in the meta tag', '<p>Patrick J. Halder</p>', ['Halder, PJ']],
+      ['initials without periods', '<p>Halder PJ</p>', ['Halder, Patrick J.']],
     ])('adds nothing for %s', (_name, byline, authors) => {
       const text = parse(`${byline}<h2>Abstract</h2><p>${prose}</p>`, authors)
       expect(text).not.toMatch(/^Authors: /)
@@ -119,6 +124,15 @@ describe('parseHtml', () => {
     ])('adds the line when the names appear %s', (_name, body) => {
       expect(parse(body, two)).toMatch(/^Authors: Patrick Halder; Lothar Kiltz\n\n/)
     })
+  })
+
+  it.each([
+    ['Ma, Wei', '<p>We may be wrong about planning.</p>'],
+    ['An, Bo', '<p>Why this can be an issue</p>'],
+    ['Do, H.', '<p>Volume 8 | <a href="https://doi.org/10.1/x">https://doi.org/10.1/x</a></p>'],
+  ])('does not take ordinary words for the short name %s', (author, body) => {
+    const html = articleHtml(`${body}<h2>Abstract</h2><p>${'Enough prose to extract. '.repeat(10)}</p>`, { citationAuthors: [author] })
+    expect(parseHtml({ html, articleUrl: 'https://example.com/paper' }).fullText).toMatch(/^Authors: /)
   })
 
   it('flips citation names to display order, leaving ambiguous forms alone', () => {

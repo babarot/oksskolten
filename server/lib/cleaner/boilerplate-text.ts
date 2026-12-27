@@ -43,5 +43,8 @@ export const NAVIGATION_INDICATORS = [
   '利用規約', 'プライバシーポリシー',
 ]
 
-/** Start of a Markdown line that opens a paper's abstract, as a heading or an "Abstract:" label. */
-export const ABSTRACT_START = /^[\s>#*_|]*(?:abstract|summary|要旨|概要|抄録)(?![\p{L}\p{N}])/iu
+/**
+ * Markdown line that opens a paper's abstract: a heading of that word alone, or
+ * an "Abstract:" label. Not a title that starts with it, nor a list item.
+ */
+export const ABSTRACT_START = /^[\s>#|]*[*_]*(?:abstract|summary|要旨|概要|抄録)[\s*_]*(?:$|[:.：|—–-])/iu
