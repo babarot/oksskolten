@@ -71,7 +71,7 @@ Tool definitions are managed in a neutral `ToolDef` format in `server/chat/tools
 | Tool Name | Description | Input |
 |---|---|---|
 | `search_articles` | Search articles (Meilisearch full-text search, feed, category, date range, unread/liked/bookmarked) | `{ query?, feed_id?, category_id?, unread?, liked?, bookmarked?, since?, until?, limit? }` |
-| `get_article` | Get article details (including full_text, full_text_ja) | `{ article_id }` |
+| `get_article` | Get article details (including full_text, full_text_translated) | `{ article_id }` |
 | `get_similar_articles` | Search for articles similar to a given article via Meilisearch | `{ article_id, limit? }` |
 | `get_user_preferences` | Get user reading preferences (top feeds, categories, recent likes/bookmarks, per-category read rate, ignored feeds) | `{}` |
 | `get_recent_activity` | Get user's recent activity in chronological order (read/liked/bookmarked) | `{ type?, limit? }` |
@@ -210,14 +210,13 @@ User: "What was that Cloudflare article I read last week?"
 │  search_articles tool                 │
 │  1. With query → Meilisearch FTS      │
 │     - feed_id/category_id/since/until │
+│       /unread/liked/bookmarked        │
 │       → Meilisearch filter            │
-│     - unread/liked/bookmarked         │
-│       → SQLite post-filter            │
 │  2. Without query → SQLite WHERE      │
 └───────────────────────────────────────┘
 ```
 
-**Meilisearch search**: Searches across `title`, `full_text`, and `full_text_ja` with typo-tolerant, relevance-ranked full-text search. Falls back to SQLite LIKE when the search index is not built.
+**Meilisearch search**: Searches across `title`, `full_text`, and `full_text_translated` with typo-tolerant, relevance-ranked full-text search. Falls back to SQLite LIKE when the search index is not built.
 
 ### DB Schema
 
@@ -298,7 +297,7 @@ Save or delete a provider's API key. `{ apiKey?: string }` (empty to delete).
 
 #### `GET /api/settings/google-translate/usage`
 
-Return monthly character usage for Google Translate. `{ month: "2026-03", chars: 12345 }`.
+Return monthly character usage for Google Translate. `{ monthlyChars: 12345, freeTierRemaining: 487655 }`.
 
 ### Frontend
 

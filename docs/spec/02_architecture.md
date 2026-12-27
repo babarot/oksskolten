@@ -52,19 +52,19 @@ graph TD
 3. For each new article (semaphore: 5 concurrent):
    a. Fetch HTML → DOM parsing in Worker Thread (pre-clean → Readability → post-clean → Markdown)
    b. Extract OGP image & excerpt
-   c. Language detection (CJK character ratio, local processing)
+   c. Language detection (CJK / Cyrillic character ratio, local processing)
    d. INSERT into SQLite (on failure: record last_error, retry next cycle)
-4. 5 consecutive failures → auto-disable feed (disabled=1)
+4. 3 or more consecutive feed failures → back off (1h, up to 4h). The feed is not disabled
 ```
 
 ### Article Viewing (On-demand)
 
 ```
 1. User opens article → GET /api/articles/by-url
-2. "Summary" tab → POST /api/articles/:id/summarize (SSE streaming)
+2. "Summarize" button → POST /api/articles/:id/summarize (SSE streaming)
    └─ Generate summary via LLM → cache in summary column
-3. "Translation" tab → POST /api/articles/:id/translate (SSE streaming)
-   └─ LLM or Google Translate → cache in full_text_ja column
+3. "Translate" button → POST /api/articles/:id/translate (SSE streaming)
+   └─ LLM, Google Translate or DeepL → cache in full_text_translated column
 4. Subsequent requests return from cache (no API calls)
 ```
 
