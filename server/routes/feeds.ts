@@ -23,6 +23,7 @@ import {
 } from '../db.js'
 import { requireJson } from '../auth.js'
 import { fetchSingleFeed, discoverRssUrl } from '../fetcher.js'
+import { BlockedUrlError } from '../fetcher/ssrf.js'
 import { queryRssBridge, inferCssSelectorBridge } from '../rss-bridge.js'
 import { parseOpml, generateOpml } from '../opml.js'
 import { NumericIdParams, parseOrBadRequest } from '../lib/validation.js'
@@ -129,8 +130,10 @@ export async function feedRoutes(api: FastifyInstance): Promise<void> {
             discoveredTitle = result.title
             if (result.usedFlareSolverr) requiresJsChallenge = true
             send({ type: 'step', step: 'rss-discovery', status: 'done', found: !!rssUrl })
-          } catch {
+          } catch (err) {
             send({ type: 'step', step: 'rss-discovery', status: 'done', found: false })
+            // The outer catch reports it. The next steps would hand the URL to RSS Bridge.
+            if (err instanceof BlockedUrlError) throw err
           }
 
           // If RSS found, offer a choice instead of proceeding
@@ -298,7 +301,13 @@ export async function feedRoutes(api: FastifyInstance): Promise<void> {
       try {
         const result = await discoverRssUrl(feed.url)
         rssUrl = result.rssUrl
-      } catch {
+      } catch (err) {
+        if (err instanceof BlockedUrlError) {
+          // Stop here, so that the feed keeps its URLs for when private URLs are allowed
+          sse.send({ type: 'error', error: err.message })
+          sse.end()
+          return
+        }
         // Discovery failed
       }
       sse.send({ type: 'stage-done', stage: 'discovery', found: !!rssUrl })

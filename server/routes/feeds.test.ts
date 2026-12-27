@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupTestDb } from '../__tests__/helpers/testDb.js'
 import { buildApp } from '../__tests__/helpers/buildApp.js'
 import { createFeed } from '../db.js'
+import { BlockedUrlError } from '../fetcher/ssrf.js'
 import type { FastifyInstance } from 'fastify'
 
 // ---------------------------------------------------------------------------
@@ -266,6 +267,22 @@ describe('POST /api/feeds — RSS discovery pipeline', () => {
     expect(hasErrorOrDone).toBe(true)
   })
 
+  it('reports a refused URL and does not ask RSS Bridge for it', async () => {
+    mockDiscoverRssUrl.mockRejectedValue(new BlockedUrlError('private IP 192.168.1.2'))
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/feeds',
+      headers: json,
+      payload: { url: 'http://192.168.1.2/' },
+    })
+
+    const events = parseSSE(res.body)
+    expect(events.at(-1)).toEqual({ type: 'error', error: 'Blocked URL: private IP 192.168.1.2' })
+    expect(mockQueryRssBridge).not.toHaveBeenCalled()
+    expect(mockInferCssSelectorBridge).not.toHaveBeenCalled()
+  })
+
   it('accepts http:// URLs', async () => {
     const res = await app.inject({
       method: 'POST',
@@ -416,6 +433,21 @@ describe('POST /api/feeds/:id/re-detect', () => {
     const done = events.find(e => e.type === 'done')
     expect(done?.rss_url).toBeNull()
     expect(done?.rss_bridge_url).toBe('https://bridge.example.com/css')
+  })
+
+  it('keeps the saved URLs when the feed URL is refused', async () => {
+    const feed = seedFeed({ url: 'http://192.168.1.2/', rss_url: 'http://192.168.1.2/feed' })
+    mockDiscoverRssUrl.mockRejectedValue(new BlockedUrlError('private IP 192.168.1.2'))
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/feeds/${feed.id}/re-detect`,
+    })
+
+    expect(parseSSE(res.body).at(-1)).toEqual({ type: 'error', error: 'Blocked URL: private IP 192.168.1.2' })
+    expect(mockQueryRssBridge).not.toHaveBeenCalled()
+    const { getFeedById } = await import('../db.js')
+    expect(getFeedById(feed.id)?.rss_url).toBe('http://192.168.1.2/feed')
   })
 
   it('returns 404 for non-existent feed', async () => {

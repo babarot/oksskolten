@@ -147,7 +147,9 @@ fetchFullText(articleUrl, cleanerConfig?)
 │
 ├─ 1. HTML retrieval [Main Thread]
 │     requires_js_challenge=1 -> retrieve via FlareSolverr
-│     Otherwise -> safeFetch(url), fallback to FlareSolverr on 403
+│     Otherwise -> safeFetch(url), fallback to FlareSolverr on an HTTP error or a network failure
+│     A private/loopback URL is refused on both paths unless ALLOW_PRIVATE_URLS is set,
+│     and a refusal (also of a redirect) does not fall back to FlareSolverr
 │
 ├─ 2-6. Delegate to Worker Thread via pool.run() [Worker Thread]
 │

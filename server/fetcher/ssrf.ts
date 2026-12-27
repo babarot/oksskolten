@@ -13,30 +13,39 @@ function isPrivateIP(ip: string): boolean {
   return false
 }
 
+/** A URL that assertSafeUrl refuses. Not a network failure: do not retry it another way. */
+export class BlockedUrlError extends Error {
+  constructor(reason: string) {
+    super(`Blocked URL: ${reason}`)
+    this.name = 'BlockedUrlError'
+  }
+}
+
 export async function assertSafeUrl(url: string): Promise<void> {
   const parsed = new URL(url)
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Blocked URL: disallowed protocol ${parsed.protocol}`)
+    throw new BlockedUrlError(`disallowed protocol ${parsed.protocol}`)
   }
   if (process.env.ALLOW_PRIVATE_URLS === '1' || process.env.ALLOW_PRIVATE_URLS === 'true') {
     return
   }
-  const hostname = parsed.hostname
-  if (hostname === 'localhost' || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
-    throw new Error(`Blocked URL: private hostname ${hostname}`)
+  const hostname = parsed.hostname.replace(/\.$/, '')
+  // Checked by name: browsers (FlareSolverr) send *.localhost to loopback without DNS, where our lookup fails
+  if (/(^|\.)localhost$/.test(hostname) || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
+    throw new BlockedUrlError(`private hostname ${hostname}`)
   }
   // If hostname is already an IP literal, check directly
   if (/^[\d.]+$/.test(hostname) || hostname.startsWith('[')) {
     const ip = hostname.replace(/^\[|\]$/g, '')
-    if (isPrivateIP(ip)) throw new Error(`Blocked URL: private IP ${ip}`)
+    if (isPrivateIP(ip)) throw new BlockedUrlError(`private IP ${ip}`)
     return
   }
   // Resolve DNS and check the resulting IP
   try {
     const { address } = await lookup(hostname)
-    if (isPrivateIP(address)) throw new Error(`Blocked URL: ${hostname} resolves to private IP ${address}`)
+    if (isPrivateIP(address)) throw new BlockedUrlError(`${hostname} resolves to private IP ${address}`)
   } catch (err) {
-    if (err instanceof Error && err.message.startsWith('Blocked URL:')) throw err
+    if (err instanceof BlockedUrlError) throw err
     // DNS resolution failed — let the subsequent fetch handle it
   }
 }
