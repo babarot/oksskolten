@@ -2325,6 +2325,15 @@ describe('FlareSolverr — fetchFullText', () => {
 
       expect(result.fullText).toContain('The rendered page')
     })
+
+    it('stores the short body without the line, so a later refresh still sees it as short', async () => {
+      const { fetchArticleContent } = await import('./fetcher.js')
+      mockFetch.mockResolvedValue(mockResponse(shell))
+
+      const result = await fetchArticleContent('https://papers.example.com/1')
+
+      expect(result.fullText).toBe('Loading the article, please wait.')
+    })
   })
 
   it('extracts only the targeted section for anchor-link articles', async () => {

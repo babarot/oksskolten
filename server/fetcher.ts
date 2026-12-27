@@ -150,12 +150,18 @@ export async function fetchArticleContent(
     }
   }
 
+  const extractedLen = bodyText?.replace(/\s+/g, ' ').trim().length ?? 0
+  if (extractedLen < MIN_EXTRACTED_LENGTH) {
+    // refreshStaleArticles() finds short articles by the stored length, which an
+    // added Authors line would hide.
+    fullText = bodyText
+  }
+
   // Fallback: use RSS inline content when page fetch failed, returned bot-block page,
   // or extracted text is too short (e.g. SPA sites where content is in display:none for SEO).
   // This is the last resort after fetchFullText and its internal FlareSolverr retry
   // (which also uses MIN_EXTRACTED_LENGTH) have both failed to produce enough content.
   if (options?.listingExcerpt) {
-    const extractedLen = bodyText?.replace(/\s+/g, ' ').trim().length ?? 0
     const shouldFallback = !bodyText || isBotBlockPage(bodyText) || extractedLen < MIN_EXTRACTED_LENGTH
     if (shouldFallback) {
       const md = convertHtmlToMarkdown(options.listingExcerpt)

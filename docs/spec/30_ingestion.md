@@ -210,7 +210,9 @@ fetchFullText(articleUrl, cleanerConfig?)
 │     Prepends "Authors: Given Family; ..." when the page has the tags and the
 │     Markdown does not already show most of the authors ahead of the abstract
 │     (names in references or body text do not count). Not part of the excerpt,
-│     nor of the length and quality checks in step 9 and the RSS fallback
+│     nor of the length and quality checks in step 9 and the RSS fallback. Not
+│     stored when the body stays under MIN_EXTRACTED_LENGTH, so that a later
+│     refresh from the RSS content still finds the article
 │
 └─ 9. FlareSolverr automatic retry (quality gate) [Main Thread]
       If requires_js_challenge was NOT set and the extracted text is
