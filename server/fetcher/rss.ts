@@ -60,6 +60,16 @@ function throwIfRateLimited(res: Response): void {
 
 const RSS_BRIDGE_URL = process.env.RSS_BRIDGE_URL
 
+/** Whether the URL is on the RSS Bridge the operator configured: same origin, at or below its path. */
+export function isRssBridgeUrl(url: string, bridgeUrl = RSS_BRIDGE_URL): boolean {
+  if (!bridgeUrl || !URL.canParse(url) || !URL.canParse(bridgeUrl)) return false
+  const target = new URL(url)
+  const bridge = new URL(bridgeUrl)
+  const basePath = bridge.pathname.replace(/\/+$/, '')
+  return target.origin === bridge.origin
+    && (target.pathname === basePath || target.pathname.startsWith(`${basePath}/`))
+}
+
 /**
  * Decode HTML entities in a string.
  */
@@ -135,16 +145,16 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
   let responseLastModified: string | null = null
   let responseHeaders: Headers | null = null
 
-  const isRssBridgeUrl = !!RSS_BRIDGE_URL && rssUrl.startsWith(RSS_BRIDGE_URL)
+  const isBridge = isRssBridgeUrl(rssUrl)
 
   // RSS Bridge itself has no JS challenge, and FlareSolverr refuses its internal URL
-  if (feed.requires_js_challenge && !isRssBridgeUrl) {
+  if (feed.requires_js_challenge && !isBridge) {
     // Site requires JS challenge — go straight to FlareSolverr (no conditional request support)
     const flare = await fetchViaFlareSolverr(rssUrl)
     if (!flare) throw new Error('FlareSolverr failed')
     xml = extractRssFromFlareSolverr(flare.body)
   } else {
-    if (isRssBridgeUrl) {
+    if (isBridge) {
       // RSS Bridge internal URL: use plain fetch (no SSRF check needed)
       // Strip title_selector/content_selector — these are used by our own code,
       // not recognized by RSS-Bridge's CssSelectorBridge.

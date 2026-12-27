@@ -10,7 +10,7 @@ import {
 } from '../db.js'
 import { requireJson, getAuthUser } from '../auth.js'
 import { getAllModelValues, getModelValues } from '../../shared/models.js'
-import { assertSafeUrl } from '../fetcher/ssrf.js'
+import { assertSafeUrl, safeFetch } from '../fetcher/ssrf.js'
 import { extractByDotPath } from '../fetcher/article-images.js'
 import { getMonthlyUsage } from '../providers/translate/google-translate.js'
 import { getDeeplMonthlyUsage } from '../providers/translate/deepl.js'
@@ -463,7 +463,7 @@ export async function settingsRoutes(api: FastifyInstance): Promise<void> {
       const formData = new FormData()
       formData.append(fieldName, new Blob([png1x1], { type: 'image/png' }), 'test.png')
 
-      const res = await fetch(uploadUrl, {
+      const res = await safeFetch(uploadUrl, {
         method: 'POST',
         headers,
         body: formData,
@@ -507,7 +507,7 @@ export async function settingsRoutes(api: FastifyInstance): Promise<void> {
     }
 
     try {
-      const res = await fetch(healthcheckUrl, {
+      const res = await safeFetch(healthcheckUrl, {
         method: 'GET',
         signal: AbortSignal.timeout(10_000),
       })

@@ -77,3 +77,9 @@ Settings for uploading to an arbitrary image hosting service:
 `extractByDotPath(obj, dotPath)` traverses the nested path in the response JSON to retrieve the URL. If the configuration is incomplete (`upload_url` or `upload_resp_path` not set), processing is skipped.
 
 A test upload (`POST /api/settings/image-storage/test`) sends a 1x1 transparent PNG to verify that the settings are configured correctly.
+
+The test upload, the healthcheck and the upload while archiving all use `safeFetch()`, so each redirect is checked like the configured URL. Following a redirect:
+
+- The upload is sent again with the same method and body.
+- `Authorization`, `Cookie` and `Proxy-Authorization` are dropped when the redirect leads to another origin, except for an upgrade from `http` to `https` on the same host (default ports). Other headers from `headers` are kept.
+- If the host redirects to another origin that needs credentials, set `url` to the final URL.

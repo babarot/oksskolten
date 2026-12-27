@@ -14,7 +14,7 @@ const { BRIDGE, FLARE } = vi.hoisted(() => {
 })
 
 import { fetchHtml } from './http.js'
-import { fetchAndParseRss, discoverRssUrl } from './rss.js'
+import { fetchAndParseRss, discoverRssUrl, isRssBridgeUrl } from './rss.js'
 import { fetchCssSelectorViaFlareSolverr, fixGenericTitlesAndEnrichExcerpts } from './css-bridge.js'
 import { fetchViaFlareSolverr } from './flaresolverr.js'
 import { BlockedUrlError } from './ssrf.js'
@@ -153,6 +153,41 @@ describe('fetchAndParseRss', () => {
     direct[url] = () => new Response('', { status: 500 })
     await expect(fetchAndParseRss(feed({ rss_bridge_url: url }))).rejects.toThrow('HTTP 500')
     expect(flareTargets()).toEqual([])
+  })
+})
+
+describe('isRssBridgeUrl', () => {
+  it.each([
+    ['http://bridge:80', 'http://bridge:80/?action=display'],
+    ['http://bridge:80', 'http://bridge/?action=display'],
+    ['http://bridge/', 'http://bridge/?action=display'],
+    ['http://bridge/', 'http://bridge//?action=display'],
+    ['http://bridge', 'http://bridge?action=display'],
+    ['http://bridge/rss', 'http://bridge/rss/?action=display'],
+    ['http://bridge/rss', 'http://bridge/rss?action=display'],
+    ['http://bridge/rss/', 'http://bridge/rss//?action=display'],
+  ])('with %s, takes %s for the bridge', (base, url) => {
+    expect(isRssBridgeUrl(url, base)).toBe(true)
+  })
+
+  it.each([
+    ['http://bridge', 'http://bridge.example.com/'],
+    ['http://bridge', 'http://bridge:8080/'],
+    ['http://bridge', 'https://bridge/'],
+    ['http://bridge', 'http://bridge@example.com/'],
+    ['http://bridge/rss', 'http://bridge/rss-other/'],
+    ['http://bridge/rss', 'http://bridge/rss/../other'],
+    ['http://bridge/rss', 'http://bridge/'],
+    ['http://bridge', 'not a url'],
+    ['bridge', 'http://bridge/'],
+    [undefined, 'http://bridge/'],
+  ])('with %s, does not take %s for the bridge', (base, url) => {
+    expect(isRssBridgeUrl(url, base)).toBe(false)
+  })
+
+  it('checks a feed whose URL only starts with the same characters', async () => {
+    await expect(fetchAndParseRss(feed({ rss_bridge_url: `${BRIDGE}80/feed` }))).rejects.toThrow(BlockedUrlError)
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 })
 

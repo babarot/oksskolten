@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 // Without this, safeFetch → assertSafeUrl → dns.lookup() performs real DNS
 // queries whose latency varies by environment, causing flaky timeouts.
 vi.mock('node:dns/promises', () => ({
-  lookup: vi.fn().mockResolvedValue({ address: '93.184.216.34', family: 4 }),
+  lookup: vi.fn().mockResolvedValue([{ address: '93.184.216.34', family: 4 }]),
 }))
 
 // Global Piscina mock for all server tests.
