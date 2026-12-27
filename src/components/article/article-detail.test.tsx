@@ -52,7 +52,7 @@ vi.mock('../../hooks/use-summarize', () => ({
   }),
 }))
 
-const mockUseTranslate = vi.fn((_article?: { id: number; full_text_translated: string | null }, _metrics?: unknown) => ({
+const mockUseTranslate = vi.fn((_article?: { id: number; full_text_translated: string | null }, _metrics?: unknown, _targetLang?: string) => ({
   viewMode: 'original' as const,
   setViewMode: vi.fn(),
   translating: false,
@@ -486,6 +486,29 @@ describe('ArticleDetail translation display', () => {
     expect(screen.getByText('Original body')).toBeTruthy()
     expect(screen.queryByText('古い日本語訳')).toBeNull()
     expect(screen.getByRole('button', { name: '翻訳' })).toBeTruthy()
+  })
+
+  it('shows the stored translation once the settings show that it is in the target language', () => {
+    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '中文译文', translated_lang: 'zh' })
+    expect(screen.getByText('Original body')).toBeTruthy()
+
+    settingsArrive('zh')
+
+    expect(screen.getByText('中文译文')).toBeTruthy()
+    expect(screen.queryByText('Original body')).toBeNull()
+  })
+
+  it('does not go back to the translation after the reader switched to the original', () => {
+    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '中文译文', translated_lang: 'zh' })
+    settingsArrive('zh')
+    fireEvent.click(screen.getByRole('button', { name: /原文/ }))
+    expect(screen.getByText('Original body')).toBeTruthy()
+
+    settingsArrive(null)
+    settingsArrive('zh')
+
+    expect(screen.getByText('Original body')).toBeTruthy()
+    expect(screen.queryByText('中文译文')).toBeNull()
   })
 
   it('shows the translation at once and keeps it when no target language is set', () => {
