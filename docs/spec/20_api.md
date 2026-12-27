@@ -755,9 +755,9 @@ Returns `404` if the feed does not exist.
 ```
 
 
-**GET /api/feeds/:id/fetch-progress** — Feed fetch progress (SSE)
+**POST /api/feeds/:id/fetch** — Fetch one feed now (SSE)
 
-Returns article fetch progress as an SSE stream after feed addition. Supports late connections (replays current state).
+Fetches the feed and its new articles, bypassing the HTTP cache, and returns the progress as an SSE stream.
 
 ```
 data: {"type":"feed-articles-found","feed_id":1,"total":10}
@@ -766,6 +766,23 @@ data: {"type":"article-done","feed_id":1,"fetched":2,"total":10}
 ...
 data: {"type":"feed-complete","feed_id":1}
 ```
+
+The stream always ends with one `feed-complete`, however the fetch ends:
+
+| Outcome | Events |
+|---|---|
+| New articles | As above |
+| No new articles, or the feed is unchanged | Only `feed-complete` |
+| The feed could not be fetched (HTTP error, rate limit, not a feed) | `feed-complete` with `"failed": true`. The response is still `200`, and the reason is not in the event but in the feed's `last_error` |
+
+An article whose page cannot be fetched does not make the fetch fail.
+
+Returns `404` if the feed does not exist or is disabled.
+
+
+**GET /api/feeds/:id/fetch-progress** — Feed fetch progress (SSE)
+
+Returns the progress of a fetch started elsewhere, such as the one after feed addition, with the same events as `POST /api/feeds/:id/fetch`. Supports late connections (replays current state). When the fetch has ended, or none is running, the stream ends at once with `feed-complete`.
 
 
 **GET /api/discover-title?url=...** — Auto-fetch blog title

@@ -109,15 +109,15 @@ export function useFeedActions({
 
   async function handleFetchCategory(category: Category) {
     const categoryFeeds = categorized.get(category.id) ?? []
-    const results = await Promise.all(
-      categoryFeeds.filter(f => !f.disabled).map(f => startFeedFetch(f.id))
+    const results: FetchResult[] = await Promise.all(
+      categoryFeeds.filter(f => !f.disabled).map(async f => ({ ...await startFeedFetch(f.id), name: f.name }))
     )
-    const combined: FetchResult = {
-      totalNew: results.reduce((s, r) => s + r.totalNew, 0),
-      error: results.some(r => r.error) || undefined,
-      name: category.name,
-    }
-    onFetchComplete?.(combined)
+    // One broken feed must not hide what the others brought, so it is reported on its own
+    const failed = results.filter(r => r.error)
+    const fetched = results.filter(r => !r.error)
+    for (const result of failed) onFetchComplete?.(result)
+    if (failed.length > 0 && fetched.length === 0) return
+    onFetchComplete?.({ totalNew: fetched.reduce((s, r) => s + r.totalNew, 0), name: category.name })
   }
 
   async function handleReDetectFeed(feed: FeedWithCounts) {

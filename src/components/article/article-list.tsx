@@ -447,7 +447,7 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
   return (
     <main ref={listRef} className={isSplitMode ? '' : 'max-w-2xl mx-auto'} role={!isGridLayout ? 'listbox' : undefined}>
       {isTouchDevice && <PullToRefresh onRefresh={async () => {
-        if (feedId) {
+        if (feedId && feedId !== clipFeedId) {
           const result = await startFeedFetch(feedId)
           const name = currentFeed?.name ?? ''
           if (result.error) toast.error(t('toast.fetchError', { name }))

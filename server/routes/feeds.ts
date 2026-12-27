@@ -270,9 +270,14 @@ export async function feedRoutes(api: FastifyInstance): Promise<void> {
 
       const sse = startSSE(reply)
 
-      await fetchSingleFeed(feed, (event) => {
-        sse.send(event)
-      }, { skipCache: true })
+      try {
+        await fetchSingleFeed(feed, (event) => {
+          sse.send(event)
+        }, { skipCache: true })
+      } catch (err) {
+        // The client has been told by the last event
+        log.error(`Fetch for ${feed.name} failed:`, err)
+      }
 
       sse.end()
     },

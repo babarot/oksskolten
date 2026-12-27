@@ -19,6 +19,8 @@ interface FetchProgressEvent {
   feed_id: number
   total?: number
   fetched?: number
+  /** With feed-complete: the feed could not be fetched */
+  failed?: boolean
 }
 
 async function readSSE(
@@ -90,6 +92,8 @@ export function useFetchProgress() {
             next.set(feedId, { fetched: event.fetched ?? 0, total: event.total ?? 0 })
             return next
           })
+        } else if (event.type === 'feed-complete' && event.failed) {
+          hadError = true
         }
       })
     } catch (err) {

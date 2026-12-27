@@ -14,7 +14,7 @@ vi.mock('../lib/fetcher', () => ({
 import { useFetchProgress } from './use-fetch-progress'
 import { getArticlesFetchedCount } from '../lib/articles-fetched'
 
-function mockSSEFetch(events: Array<{ type: string; feed_id: number; total?: number; fetched?: number }>) {
+function mockSSEFetch(events: Array<{ type: string; feed_id: number; total?: number; fetched?: number; failed?: boolean }>) {
   const lines = events.map(e => `data: ${JSON.stringify(e)}`).join('\n') + '\n'
   const encoder = new TextEncoder()
   const chunks = [encoder.encode(lines)]
@@ -63,6 +63,19 @@ describe('useFetchProgress', () => {
       // After completion, feed progress should be cleaned up
       expect(result.current.progress.has(42)).toBe(false)
       expect(mockGlobalMutate).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a fetch the server reports as failed', { failed: true }, true],
+      ['a fetch without new articles', {}, undefined],
+    ])('returns the outcome of %s', async (_name, outcome, error) => {
+      vi.stubGlobal('fetch', mockSSEFetch([{ type: 'feed-complete', feed_id: 42, ...outcome }]))
+      const { result } = renderHook(() => useFetchProgress())
+
+      await act(async () => {
+        expect(await result.current.startFeedFetch(42)).toEqual({ totalNew: 0, error })
+      })
+      expect(result.current.progress.has(42)).toBe(false)
     })
 
     it('sends POST to /api/feeds/:id/fetch', async () => {

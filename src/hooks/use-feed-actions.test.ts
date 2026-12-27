@@ -243,6 +243,35 @@ describe('useFeedActions', () => {
       expect(opts.startFeedFetch).not.toHaveBeenCalledWith(11)
       expect(opts.startFeedFetch).toHaveBeenCalledWith(12)
     })
+
+    it.each([
+      ['one result for the category when nothing failed', [2, 1], [{ name: 'Tech', totalNew: 3 }]],
+      ['each failed feed by name, and the others as one result for the category', ['failed', 2, 1], [
+        { name: 'Feed 0', totalNew: 0, error: true },
+        { name: 'Tech', totalNew: 3 },
+      ]],
+      ['only the failed feeds when all failed', ['failed', 'failed'], [
+        { name: 'Feed 0', totalNew: 0, error: true },
+        { name: 'Feed 1', totalNew: 0, error: true },
+      ]],
+      ['one result for a category without feeds', [], [{ name: 'Tech', totalNew: 0 }]],
+    ])('reports %s', async (_name, outcomes, expected) => {
+      const feeds = outcomes.map((_, i) => makeFeed({ id: i, name: `Feed ${i}` }))
+      const onFetchComplete = vi.fn()
+      const opts = defaultOpts({
+        categorized: new Map([[1, feeds]]),
+        startFeedFetch: vi.fn(async (id: number) => {
+          const outcome = outcomes[id]
+          return outcome === 'failed' ? { totalNew: 0, error: true } : { totalNew: outcome }
+        }),
+        onFetchComplete,
+      })
+      const { result } = renderHook(() => useFeedActions(opts))
+
+      await act(async () => result.current.handleFetchCategory(makeCategory({ id: 1, name: 'Tech' })))
+
+      expect(onFetchComplete.mock.calls.map(([r]) => r)).toEqual(expected)
+    })
   })
 
   describe('re-detect', () => {

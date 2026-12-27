@@ -374,8 +374,10 @@ Feed fetching progress is broadcast via `EventEmitter` and delivered to clients 
 type FetchProgressEvent =
   | { type: 'feed-articles-found'; feed_id: number; total: number }
   | { type: 'article-done'; feed_id: number; fetched: number; total: number }
-  | { type: 'feed-complete'; feed_id: number }
+  | { type: 'feed-complete'; feed_id: number; failed?: true }
 ```
+
+`fetchSingleFeed` always emits `feed-complete` as its last event, also when there is nothing new or the feed could not be fetched (`failed: true`). The scheduled `fetchAllFeeds` emits events only for feeds with new articles.
 
 ### RSS Auto-Discovery (On Feed Registration)
 
