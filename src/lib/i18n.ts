@@ -356,7 +356,8 @@ const dict = {
   // Translation target language
   'settings.translateTargetLang': { ja: '翻訳先言語', en: 'Translation language', zh: '翻译目标语言'},
   'settings.translateTargetLangDesc': { ja: '記事をどの言語に翻訳するか', en: 'Language to translate articles into', zh: '将文章翻译为哪种语言'},
-  'settings.translateTargetLangAuto': { ja: 'UI言語と同じ', en: 'Same as UI language', zh: '与界面语言相同'},
+  'settings.translateTargetLangAuto': { ja: '自動', en: 'Auto', zh: '自动'},
+  'settings.translateTargetLangAutoNamed': { ja: '自動（${lang}）', en: 'Auto (${lang})', zh: '自动（${lang}）'},
 
   // Data (OPML)
   'settings.data': { ja: 'データ', en: 'Data', zh: '数据'},
@@ -862,7 +863,7 @@ const dict = {
   'toast.reload': { ja: '更新', en: 'Reload', zh: '重新加载'},
 } as const
 
-type MessageKey = keyof typeof dict
+export type MessageKey = keyof typeof dict
 
 const errorCodeMap: Record<string, MessageKey> = {
   ANTHROPIC_KEY_NOT_SET: 'error.anthropicKeyNotSet',
@@ -881,10 +882,17 @@ interface LocaleContextValue {
 
 const defaultLocale: Locale = navigator.language.startsWith('ja') ? 'ja' : navigator.language.startsWith('zh') ? 'zh' : 'en'
 
-function resolveLocale(): Locale {
+/** The locale kept in this browser, or the language of the browser when there is none */
+export function resolveLocale(): Locale {
   const stored = localStorage.getItem('locale')
   if (stored === 'ja' || stored === 'en' || stored === 'zh') return stored
   return defaultLocale
+}
+
+/** The locale asked for by ?lang=, for links that open the app in one language */
+export function localeFromUrl(): Locale | null {
+  const lang = new URLSearchParams(window.location.search).get('lang')
+  return lang === 'ja' || lang === 'en' || lang === 'zh' ? lang : null
 }
 
 /** Translate outside React tree (resolves locale from localStorage) */

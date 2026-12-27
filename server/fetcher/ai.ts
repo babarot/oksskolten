@@ -2,7 +2,6 @@ import { getSetting } from '../db.js'
 import { getProvider } from '../providers/llm/index.js'
 import { googleTranslate } from '../providers/translate/google-translate.js'
 import { deeplTranslate } from '../providers/translate/deepl.js'
-import { getTranslateTargetLang } from '../lib/translate-lang.js'
 import { TASK_DEFAULTS } from '../../shared/models.js'
 import { DEFAULT_LANGUAGE, languageName } from '../../shared/lang.js'
 
@@ -46,8 +45,7 @@ Line 3+: Key points as bullet points. Each item should follow the format "**Poin
 ${fullText}`
 }
 
-function buildTranslatePrompt(fullText: string): string {
-  const lang = getTranslateTargetLang()
+function buildTranslatePrompt(fullText: string, lang: string): string {
   const targetLang = languageName(lang)
   return `Translate the following article into ${targetLang}.
 Translate every word faithfully — do not summarize, compress, or omit anything.
@@ -65,7 +63,6 @@ interface AiTaskConfig {
   defaultModel: string
   maxTokensKey: string
   defaultMaxTokens: number
-  buildPrompt: (text: string) => string
 }
 
 /**
@@ -83,14 +80,13 @@ function resolveMaxTokens(config: AiTaskConfig): number {
 
 async function runAiTask(
   config: AiTaskConfig,
-  fullText: string,
+  prompt: string,
   onText?: (delta: string) => void,
 ): Promise<{ text: string } & AiTextResult> {
   const providerName = getSetting(config.providerKey) || TASK_DEFAULTS.summarize.provider
   const model = getSetting(config.modelKey) || config.defaultModel
   const provider = getProvider(providerName)
   provider.requireKey()
-  const prompt = config.buildPrompt(fullText)
   const maxTokens = resolveMaxTokens(config)
   const result = onText
     ? await provider.streamMessage(
@@ -120,7 +116,6 @@ const summarizeConfig: AiTaskConfig = {
   defaultModel: TASK_DEFAULTS.summarize.model,
   maxTokensKey: 'summary.max_tokens',
   defaultMaxTokens: SUMMARIZE_MAX_TOKENS,
-  buildPrompt: buildSummarizePrompt,
 }
 
 const translateConfig: AiTaskConfig = {
@@ -129,11 +124,10 @@ const translateConfig: AiTaskConfig = {
   defaultModel: TASK_DEFAULTS.translate.model,
   maxTokensKey: 'translate.max_tokens',
   defaultMaxTokens: TRANSLATE_MAX_TOKENS,
-  buildPrompt: buildTranslatePrompt,
 }
 
 export async function summarizeArticle(fullText: string): Promise<{ summary: string } & AiTextResult> {
-  const r = await runAiTask(summarizeConfig, fullText)
+  const r = await runAiTask(summarizeConfig, buildSummarizePrompt(fullText))
   return { summary: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, billingMode: r.billingMode, model: r.model }
 }
 
@@ -141,43 +135,44 @@ export async function streamSummarizeArticle(
   fullText: string,
   onText: (delta: string) => void,
 ): Promise<{ summary: string } & AiTextResult> {
-  const r = await runAiTask(summarizeConfig, fullText, onText)
+  const r = await runAiTask(summarizeConfig, buildSummarizePrompt(fullText), onText)
   return { summary: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, billingMode: r.billingMode, model: r.model }
 }
 
-export async function translateArticle(fullText: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
+export async function translateArticle(fullText: string, targetLang: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
   const provider = getSetting('translate.provider') || TASK_DEFAULTS.translate.provider
   if (provider === 'google-translate') {
-    return runGoogleTranslate(fullText)
+    return runGoogleTranslate(fullText, targetLang)
   }
   if (provider === 'deepl') {
-    return runDeepl(fullText)
+    return runDeepl(fullText, targetLang)
   }
-  const r = await runAiTask(translateConfig, fullText)
+  const r = await runAiTask(translateConfig, buildTranslatePrompt(fullText, targetLang))
   return { fullTextTranslated: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, billingMode: r.billingMode, model: r.model }
 }
 
 export async function streamTranslateArticle(
   fullText: string,
+  targetLang: string,
   onText: (delta: string) => void,
 ): Promise<{ fullTextTranslated: string } & AiTextResult> {
   const provider = getSetting('translate.provider') || TASK_DEFAULTS.translate.provider
   if (provider === 'google-translate') {
-    const result = await runGoogleTranslate(fullText)
+    const result = await runGoogleTranslate(fullText, targetLang)
     onText(result.fullTextTranslated)
     return result
   }
   if (provider === 'deepl') {
-    const result = await runDeepl(fullText)
+    const result = await runDeepl(fullText, targetLang)
     onText(result.fullTextTranslated)
     return result
   }
-  const r = await runAiTask(translateConfig, fullText, onText)
+  const r = await runAiTask(translateConfig, buildTranslatePrompt(fullText, targetLang), onText)
   return { fullTextTranslated: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, billingMode: r.billingMode, model: r.model }
 }
 
-async function runGoogleTranslate(fullText: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
-  const result = await googleTranslate(fullText, getTranslateTargetLang())
+async function runGoogleTranslate(fullText: string, targetLang: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
+  const result = await googleTranslate(fullText, targetLang)
   return {
     fullTextTranslated: result.translatedText,
     inputTokens: result.characters,
@@ -188,8 +183,8 @@ async function runGoogleTranslate(fullText: string): Promise<{ fullTextTranslate
   }
 }
 
-async function runDeepl(fullText: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
-  const result = await deeplTranslate(fullText, getTranslateTargetLang())
+async function runDeepl(fullText: string, targetLang: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
+  const result = await deeplTranslate(fullText, targetLang)
   return {
     fullTextTranslated: result.translatedText,
     inputTokens: result.characters,

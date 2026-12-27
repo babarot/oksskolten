@@ -5,11 +5,25 @@ import { PROVIDER_LABELS, LLM_API_PROVIDERS, TRANSLATE_SERVICE_PROVIDERS } from 
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/ui/form-field'
 import { ExternalLink, CircleDot, CircleCheck, CircleSlash } from 'lucide-react'
+import type { MessageKey } from '../../../lib/i18n'
 import type { Settings } from '../../../hooks/use-settings'
 
 type TFunc = (key: any, params?: Record<string, string>) => string
 
+const UI_LANGUAGE_KEYS: Record<string, MessageKey | undefined> = {
+  ja: 'settings.languageJa',
+  en: 'settings.languageEn',
+  zh: 'settings.languageZh',
+}
+
 export function ProviderConfigSection({ t, settings }: { t: TFunc; settings: Settings }) {
+  const { data: profile } = useSWR<{ language: string | null }>('/api/settings/profile', fetcher)
+  // The automatic language is the one saved on the server, which can differ from the UI language here
+  const autoLangKey = UI_LANGUAGE_KEYS[profile?.language ?? '']
+  const autoLabel = autoLangKey
+    ? t('settings.translateTargetLangAutoNamed', { lang: t(autoLangKey) })
+    : t('settings.translateTargetLangAuto')
+
   return (
     <section className="space-y-6">
       <div>
@@ -37,7 +51,7 @@ export function ProviderConfigSection({ t, settings }: { t: TFunc; settings: Set
           <p className="text-xs text-muted mb-3">{t('settings.translateTargetLangDesc')}</p>
           <div className="flex rounded-md bg-bg-subtle p-0.5">
             {([
-              { value: '', label: t('settings.translateTargetLangAuto') },
+              { value: '', label: autoLabel },
               { value: 'ja', label: t('settings.languageJa') },
               { value: 'en', label: t('settings.languageEn') },
               { value: 'zh', label: t('settings.languageZh') },

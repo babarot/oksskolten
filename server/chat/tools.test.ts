@@ -25,6 +25,7 @@ vi.mock('../fetcher.js', () => ({
 }))
 
 import { TOOLS, toAnthropicTools, executeTool } from './tools.js'
+import { translateArticle } from '../fetcher.js'
 
 beforeEach(() => {
   setupTestDb()
@@ -408,6 +409,7 @@ describe('translate_article', () => {
       const id = seedArticle(feed.id, { full_text: 'Texte en français', lang: 'fr' })
 
       await executeTool('translate_article', { article_id: id })
+      expect(translateArticle).toHaveBeenLastCalledWith('Texte en français', 'ja')
       const article = getArticleById(id)
       expect(article?.full_text_translated).toBe('モック翻訳テキスト')
       expect(article?.translated_lang).toBe('ja')

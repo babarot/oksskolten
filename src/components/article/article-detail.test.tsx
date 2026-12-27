@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Outlet } from 'react-router-dom'
-import { SWRConfig } from 'swr'
+import { SWRConfig, useSWRConfig } from 'swr'
 import { LocaleContext } from '../../lib/i18n'
 import { TooltipProvider } from '../ui/tooltip'
 import { KeyboardNavigationProvider } from '../../contexts/keyboard-navigation-context'
@@ -102,10 +102,10 @@ const mockSettings = {
   save: vi.fn(),
 }
 
-function OutletWrapper({ translateTargetLang = null }: { translateTargetLang?: string | null }) {
+function OutletWrapper() {
   return (
     <KeyboardNavigationProvider>
-      <Outlet context={{ settings: { ...mockSettings, translateTargetLang }, sidebarOpen: false, setSidebarOpen: vi.fn() }} />
+      <Outlet context={{ settings: mockSettings, sidebarOpen: false, setSidebarOpen: vi.fn() }} />
     </KeyboardNavigationProvider>
   )
 }
@@ -417,20 +417,30 @@ describe('ArticleDetail translation display', () => {
     mockUseTranslate.mockImplementation(defaultUseTranslate)
   })
 
-  it.each([
-    { name: 'differs from the UI language', translateTargetLang: 'zh', expectedLang: 'zh' },
-    { name: 'is the UI language', translateTargetLang: 'ja', expectedLang: 'ja' },
-    { name: 'is not set', translateTargetLang: null, expectedLang: 'ja' },
-    { name: 'is reset to automatic', translateTargetLang: '', expectedLang: 'ja' },
-  ])('shows the translation as soon as it finishes when the target language $name', async ({ translateTargetLang, expectedLang }) => {
+  type ServerSettings = { target: string | null; language: string | null }
+  type StoredTranslation = { full_text_translated: string; translated_lang: string }
+  const settingsData = ({ target, language }: ServerSettings) => ({
+    '/api/settings/preferences': { 'translate.target_lang': target },
+    '/api/settings/profile': { account_name: 'a', language },
+  })
+
+  /** Renders the article in the Japanese UI. Without `settings`, they have not arrived yet. */
+  const renderArticle = ({ settings, stored, lang = 'en' }: { settings?: ServerSettings; stored?: StoredTranslation; lang?: string }) => {
     const cache = new Map()
+    let mutate!: ReturnType<typeof useSWRConfig>['mutate']
+    const CaptureMutate = () => { mutate = useSWRConfig().mutate; return null }
     render(
       <MemoryRouter>
         <LocaleContext.Provider value={{ locale: 'ja', setLocale: vi.fn() }}>
           <TooltipProvider>
-            <SWRConfig value={{ provider: () => cache, fallback: { [articleKey]: article }, revalidateOnMount: false }}>
+            <SWRConfig value={{
+              provider: () => cache,
+              fallback: { [articleKey]: { ...article, lang, ...stored }, ...(settings && settingsData(settings)) },
+              revalidateOnMount: false,
+            }}>
+              <CaptureMutate />
               <Routes>
-                <Route element={<OutletWrapper translateTargetLang={translateTargetLang} />}>
+                <Route element={<OutletWrapper />}>
                   <Route path="*" element={<ArticleDetail articleUrl={articleUrl} />} />
                 </Route>
               </Routes>
@@ -439,48 +449,142 @@ describe('ArticleDetail translation display', () => {
         </LocaleContext.Provider>
       </MemoryRouter>,
     )
+    const setCached = (data: Record<string, unknown>) => act(async () => {
+      for (const [key, value] of Object.entries(data)) await mutate(key, value, { revalidate: false })
+    })
+    return {
+      cachedArticle: () => cache.get(articleKey)?.data,
+      settingsArrive: (arrived: ServerSettings) => setCached(settingsData(arrived)),
+      /** What a bookmark, a like or the end of a chat answer does */
+      articleIsFetchedAgain: (saved: StoredTranslation) => setCached({ [articleKey]: { ...article, lang, ...saved } }),
+    }
+  }
+  const serverTranslatesInto = (translated_lang: string) => {
+    mockStreamPost.mockImplementation(async (_url: string, onDelta: (text: string) => void) => {
+      onDelta('Translated body')
+      return { usage: { input_tokens: 0, output_tokens: 0 }, translated_lang }
+    })
+  }
+  const translate = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '翻訳' }))
+    await screen.findByText('Translated body')
+  }
+
+  it.each([
+    { name: 'the translation language, when set', settings: { target: 'zh', language: 'ja' }, lang: 'en', expected: 'zh' },
+    { name: 'the saved language on a device with another UI language', settings: { target: null, language: 'zh' }, lang: 'en', expected: 'zh' },
+    { name: 'the saved language after a reset to automatic', settings: { target: '', language: 'zh' }, lang: 'en', expected: 'zh' },
+    { name: 'the default language, when nothing is set', settings: { target: null, language: null }, lang: 'ru', expected: 'en' },
+  ])('keeps the translation when the article is fetched again: $name', async ({ settings, lang, expected }) => {
+    serverTranslatesInto(expected)
+    const { cachedArticle, articleIsFetchedAgain } = renderArticle({ settings, lang })
     expect(screen.getByText('Original body')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '翻訳' }))
+    await translate()
+    const saved = { full_text_translated: 'Translated body', translated_lang: expected }
+    await waitFor(() => expect(cachedArticle()).toMatchObject(saved))
+    await articleIsFetchedAgain(saved)
 
-    // The translation is written back to the SWR cache, and must still count as current afterwards
-    await waitFor(() => {
-      expect(cache.get(articleKey)?.data).toMatchObject({
-        full_text_translated: 'Translated body',
-        translated_lang: expectedLang,
-      })
-    })
     expect(screen.getByText('Translated body')).toBeTruthy()
     expect(screen.queryByText('コンテンツがありません')).toBeNull()
   })
 
-  // The settings arrive after the article, so the target language is unknown on the first render
-  const renderBeforeSettings = (stored: { full_text_translated: string; translated_lang: string }) => {
-    const cache = new Map()
-    const tree = (translateTargetLang: string | null) => (
-      <MemoryRouter>
-        <LocaleContext.Provider value={{ locale: 'ja', setLocale: vi.fn() }}>
-          <TooltipProvider>
-            <SWRConfig value={{ provider: () => cache, fallback: { [articleKey]: { ...article, ...stored } }, revalidateOnMount: false }}>
-              <Routes>
-                <Route element={<OutletWrapper translateTargetLang={translateTargetLang} />}>
-                  <Route path="*" element={<ArticleDetail articleUrl={articleUrl} />} />
-                </Route>
-              </Routes>
-            </SWRConfig>
-          </TooltipProvider>
-        </LocaleContext.Provider>
-      </MemoryRouter>
-    )
-    const { rerender } = render(tree(null))
-    return { settingsArrive: (translateTargetLang: string | null) => rerender(tree(translateTargetLang)) }
-  }
+  it('does not offer a translation of an article already in the target language of the server', () => {
+    renderArticle({ settings: { target: null, language: 'en' } })
+    expect(screen.queryByRole('button', { name: '翻訳' })).toBeNull()
+  })
 
-  it('falls back to the original when the settings show that the stored translation is stale', () => {
-    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '古い日本語訳', translated_lang: 'ja' })
+  it('keeps a translation finished before the settings arrive', async () => {
+    serverTranslatesInto('zh')
+    const { cachedArticle, settingsArrive } = renderArticle({})
+    await translate()
+    await waitFor(() => expect(cachedArticle()).toMatchObject({ full_text_translated: 'Translated body', translated_lang: 'zh' }))
+    expect(screen.getByText('Translated body')).toBeTruthy()
+
+    await settingsArrive({ target: 'zh', language: 'ja' })
+
+    expect(screen.getByText('Translated body')).toBeTruthy()
+  })
+
+  it('keeps a translation during which the settings arrived', async () => {
+    let finish!: () => void
+    mockStreamPost.mockImplementation(async (_url: string, onDelta: (text: string) => void) => {
+      await new Promise<void>(resolve => { finish = resolve })
+      onDelta('Translated body')
+      return { usage: { input_tokens: 0, output_tokens: 0 }, translated_lang: 'zh' }
+    })
+    const { cachedArticle, settingsArrive } = renderArticle({})
+    fireEvent.click(screen.getByRole('button', { name: '翻訳' }))
+    await settingsArrive({ target: null, language: 'zh' })
+    await act(async () => { finish() })
+
+    await waitFor(() => expect(cachedArticle()).toMatchObject({ translated_lang: 'zh' }))
+    expect(screen.getByText('Translated body')).toBeTruthy()
+  })
+
+  it('fetches the settings again, once, when the server translated into another language than they say', async () => {
+    serverTranslatesInto('zh')
+    const requested: string[] = []
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      requested.push(url)
+      const data = settingsData({ target: 'zh', language: 'ja' })
+      return new Response(JSON.stringify(data[url as keyof typeof data]), { headers: { 'Content-Type': 'application/json' } })
+    })
+    try {
+      renderArticle({ settings: { target: null, language: 'ja' } })
+      await translate()
+      await waitFor(() => expect([...requested].sort()).toEqual(['/api/settings/preferences', '/api/settings/profile']))
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+
+      expect(screen.getByText('Translated body')).toBeTruthy()
+      expect(requested).toHaveLength(2)
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('keeps the translation when fetching the settings again fails or returns old ones', async () => {
+    serverTranslatesInto('zh')
+    const old = settingsData({ target: null, language: 'ja' })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/settings/preferences') throw new Error('offline')
+      return new Response(JSON.stringify(old['/api/settings/profile']), { headers: { 'Content-Type': 'application/json' } })
+    })
+    try {
+      renderArticle({ settings: { target: null, language: 'ja' } })
+      await translate()
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+
+      expect(screen.getByText('Translated body')).toBeTruthy()
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('follows the settings again after they changed and changed back', async () => {
+    serverTranslatesInto('zh')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+    try {
+      const { settingsArrive } = renderArticle({ settings: { target: null, language: 'ja' } })
+      await translate()
+      await settingsArrive({ target: 'zh', language: 'ja' })
+      expect(screen.getByText('Translated body')).toBeTruthy()
+
+      await settingsArrive({ target: null, language: 'ja' })
+
+      expect(screen.getByText('Original body')).toBeTruthy()
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('falls back to the original when the settings show that the stored translation is stale', async () => {
+    const { settingsArrive } = renderArticle({ stored: { full_text_translated: '古い日本語訳', translated_lang: 'ja' } })
     expect(screen.getByText('古い日本語訳')).toBeTruthy()
 
-    settingsArrive('zh')
+    await settingsArrive({ target: 'zh', language: 'ja' })
 
     expect(screen.queryByText('コンテンツがありません')).toBeNull()
     expect(screen.getByText('Original body')).toBeTruthy()
@@ -488,34 +592,34 @@ describe('ArticleDetail translation display', () => {
     expect(screen.getByRole('button', { name: '翻訳' })).toBeTruthy()
   })
 
-  it('shows the stored translation once the settings show that it is in the target language', () => {
-    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '中文译文', translated_lang: 'zh' })
+  it('shows the stored translation once the settings show that it is in the target language', async () => {
+    const { settingsArrive } = renderArticle({ stored: { full_text_translated: '中文译文', translated_lang: 'zh' } })
     expect(screen.getByText('Original body')).toBeTruthy()
 
-    settingsArrive('zh')
+    await settingsArrive({ target: null, language: 'zh' })
 
     expect(screen.getByText('中文译文')).toBeTruthy()
     expect(screen.queryByText('Original body')).toBeNull()
   })
 
-  it('does not go back to the translation after the reader switched to the original', () => {
-    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '中文译文', translated_lang: 'zh' })
-    settingsArrive('zh')
+  it('does not go back to the translation after the reader switched to the original', async () => {
+    const { settingsArrive } = renderArticle({ stored: { full_text_translated: '中文译文', translated_lang: 'zh' } })
+    await settingsArrive({ target: 'zh', language: 'ja' })
     fireEvent.click(screen.getByRole('button', { name: /原文/ }))
     expect(screen.getByText('Original body')).toBeTruthy()
 
-    settingsArrive(null)
-    settingsArrive('zh')
+    await settingsArrive({ target: null, language: 'ja' })
+    await settingsArrive({ target: 'zh', language: 'ja' })
 
     expect(screen.getByText('Original body')).toBeTruthy()
     expect(screen.queryByText('中文译文')).toBeNull()
   })
 
-  it('shows the translation at once and keeps it when no target language is set', () => {
-    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '日本語訳', translated_lang: 'ja' })
+  it('shows the translation at once and keeps it when the settings agree with the UI language', async () => {
+    const { settingsArrive } = renderArticle({ stored: { full_text_translated: '日本語訳', translated_lang: 'ja' } })
     expect(screen.getByText('日本語訳')).toBeTruthy()
 
-    settingsArrive(null)
+    await settingsArrive({ target: null, language: 'ja' })
 
     expect(screen.getByText('日本語訳')).toBeTruthy()
   })

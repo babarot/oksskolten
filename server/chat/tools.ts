@@ -327,7 +327,7 @@ const summarizeArticlesTool: ToolDef = {
 
 const translateArticleTool: ToolDef = {
   name: 'translate_article',
-  description: 'Translate an article into the user\'s translation language (a setting; the UI language when not set). Returns cached translation if already translated into it.',
+  description: 'Translate an article into the user\'s translation language (a setting; the app\'s saved language when not set). Returns cached translation if already translated into it.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -343,7 +343,7 @@ const translateArticleTool: ToolDef = {
     if (!article.full_text) return JSON.stringify({ error: 'No full text available' })
     if (article.lang === targetLang) return JSON.stringify({ error: `Article is already in ${targetLang}` })
 
-    const { fullTextTranslated } = await translateArticle(article.full_text)
+    const { fullTextTranslated } = await translateArticle(article.full_text, targetLang)
     updateArticleContent(article.id, { full_text_translated: fullTextTranslated, translated_lang: targetLang })
     updateScore(article.id)
     return JSON.stringify({ full_text_translated: fullTextTranslated })

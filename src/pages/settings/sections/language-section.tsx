@@ -1,9 +1,17 @@
 import { useI18n, type Locale } from '../../../lib/i18n'
+import { useSWRConfig } from 'swr'
 import { apiPatch } from '../../../lib/fetcher'
 import { RadioGroup } from '@/components/ui/radio-group'
 
 export function LanguageSection() {
   const { t, locale, setLocale } = useI18n()
+  const { mutate } = useSWRConfig()
+
+  async function saveLanguage(language: Locale) {
+    const saved = await apiPatch('/api/settings/profile', { language }) as { language: string | null }
+    // The translation language follows this one when it is automatic
+    await mutate('/api/settings/profile', (current?: object) => current && { ...current, ...saved }, { revalidate: false })
+  }
 
   return (
     <section>
@@ -21,7 +29,7 @@ export function LanguageSection() {
           value={locale}
           onChange={(val) => {
             setLocale(val as Locale)
-            void apiPatch('/api/settings/profile', { language: val })
+            saveLanguage(val as Locale).catch(() => {})
           }}
         />
       </div>

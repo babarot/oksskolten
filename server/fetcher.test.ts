@@ -415,7 +415,7 @@ describe('translateArticle', () => {
       usage: { input_tokens: 200, output_tokens: 150 },
     })
 
-    const result = await translateArticle('English text')
+    const result = await translateArticle('English text', 'ja')
     expect(result.fullTextTranslated).toBe('翻訳されたテキスト')
     expect(result.inputTokens).toBe(200)
     expect(result.outputTokens).toBe(150)
@@ -427,7 +427,7 @@ describe('translateArticle', () => {
       usage: { input_tokens: 10, output_tokens: 5 },
     })
 
-    await translateArticle('text')
+    await translateArticle('text', 'ja')
 
     expect(mockMessagesCreate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -443,7 +443,7 @@ describe('translateArticle', () => {
       usage: { input_tokens: 10, output_tokens: 5 },
     })
 
-    await translateArticle('The quick brown fox')
+    await translateArticle('The quick brown fox', 'ja')
 
     const call = mockMessagesCreate.mock.calls[0][0]
     const prompt = call.messages[0].content
@@ -456,7 +456,7 @@ describe('translateArticle', () => {
       usage: { input_tokens: 10, output_tokens: 5 },
     })
 
-    await expect(translateArticle('text')).rejects.toThrow('Unexpected response type')
+    await expect(translateArticle('text', 'ja')).rejects.toThrow('Unexpected response type')
   })
 })
 
@@ -2515,7 +2515,7 @@ describe('streamTranslateArticle', () => {
     }
     mockMessagesStream.mockReturnValue(mockStream)
 
-    const result = await streamTranslateArticle('English text', textHandler)
+    const result = await streamTranslateArticle('English text', 'ja', textHandler)
 
     expect(result.fullTextTranslated).toBe('翻訳テキスト')
     expect(result.inputTokens).toBe(200)
@@ -2545,7 +2545,7 @@ describe('streamTranslateArticle', () => {
     }
     mockMessagesStream.mockReturnValue(mockStream)
 
-    await expect(streamTranslateArticle('text', vi.fn())).rejects.toThrow('Unexpected response type')
+    await expect(streamTranslateArticle('text', 'ja', vi.fn())).rejects.toThrow('Unexpected response type')
   })
 })
 
