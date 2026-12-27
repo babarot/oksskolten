@@ -9,7 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { useFetchProgressContext } from '../../contexts/fetch-progress-context'
 import { toast } from 'sonner'
-import { useFeedActions } from '../../hooks/use-feed-actions'
+import { useFeedActions, type ReDetectFailure } from '../../hooks/use-feed-actions'
 import { useFeedDragDrop } from '../../hooks/use-feed-drag-drop'
 import { useCategoryDragDrop } from '../../hooks/use-category-drag-drop'
 import { useFeedSelection } from '../../hooks/use-feed-selection'
@@ -169,6 +169,10 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
     else toast(t('toast.noNewArticles', { name }))
   }
 
+  function handleReDetectFailed({ name, reason }: ReDetectFailure) {
+    toast.error(t(reason === 'not-found' ? 'toast.reDetectNotFound' : 'toast.reDetectError', { name }))
+  }
+
   const {
     renaming, setRenaming,
     confirm, setConfirm,
@@ -183,6 +187,7 @@ export function FeedList({ isOpen, onClose, onBackdropClose, onCollapse, onMarkA
   } = useFeedActions({
     categorized, mutateFeeds, mutateCategories, startFeedFetch, onMarkAllRead,
     onFetchComplete: handleFetchComplete,
+    onReDetectFailed: handleReDetectFailed,
     onDeleted: () => {
       if (feedId || categoryId) void navigate('/inbox')
     },

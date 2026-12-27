@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CheckCircle2, XCircle, Circle, ChevronRight, Search, RefreshCw, Loader2 } from 'lucide-react'
 import { useI18n } from '../../lib/i18n'
-import { authHeaders } from '../../lib/fetcher'
+import { reDetectFeed } from '../../lib/re-detect-feed'
 
 type Stage = 'discovery' | 'bridge' | 'fetch' | 'parse'
 
@@ -74,50 +74,6 @@ function getStageStatus(stageIndex: number, failedIndex: number, phase: Phase): 
   return 'pending'
 }
 
-/**
- * Call POST /api/feeds/:id/re-detect as SSE stream.
- * Invokes `onStage` when the server reports each detection stage.
- */
-function reDetectSSE(
-  feedId: number,
-  onStage: (stage: string) => void,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const headers = authHeaders()
-    fetch(`/api/feeds/${feedId}/re-detect`, {
-      method: 'POST',
-      headers: { ...headers },
-      signal: AbortSignal.timeout(60_000),
-    })
-      .then(async (res) => {
-        if (!res.ok || !res.body) {
-          reject(new Error(`HTTP ${res.status}`))
-          return
-        }
-        const reader = res.body.getReader()
-        const decoder = new TextDecoder()
-        let buf = ''
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          buf += decoder.decode(value, { stream: true })
-          // Parse SSE lines
-          const lines = buf.split('\n')
-          buf = lines.pop()! // keep incomplete line
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue
-            try {
-              const data = JSON.parse(line.slice(6))
-              if (data.type === 'stage') onStage(data.stage)
-            } catch { /* skip malformed SSE JSON lines — non-critical progress updates */ }
-          }
-        }
-        resolve()
-      })
-      .catch(reject)
-  })
-}
-
 interface FeedErrorBannerProps {
   lastError: string
   feedId: number
@@ -142,7 +98,7 @@ export function FeedErrorBanner({ lastError, feedId, onMutate, onFetch, override
     if (busy) return
     try {
       setPhase('detecting-0')
-      await reDetectSSE(feedId, (stage) => {
+      await reDetectFeed(feedId, (stage) => {
         if (stage === 'discovery') setPhase('detecting-0')
         else if (stage === 'bridge' || stage === 'bridge-llm') setPhase('detecting-1')
       })

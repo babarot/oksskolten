@@ -69,13 +69,20 @@ Global shortcuts are managed by `useGlobalShortcuts` hook in `src/hooks/use-glob
 | Error | Inline message + retry button |
 | Empty state | "No articles" (centered with `text-muted`) |
 
-**Fetch completion toast**: Displays results via `sonner` toast upon completion of manual fetch (refresh button / right-click → Fetch) and pull-to-refresh (individual feed pages only).
+**Fetch completion toast**: Displays results via `sonner` toast upon completion of manual fetch (refresh button / right-click → Fetch), the fetch that follows right-click → Re-detect RSS, and pull-to-refresh (individual feed pages only).
 
 | Condition | Toast |
 |---|---|
 | New articles found | `Fetched {count} new article(s)` (success) |
 | No new articles | `No new articles` (default) |
 | Error | `Fetch failed` (error) |
+
+Right-click → Re-detect RSS (`POST /api/feeds/:id/re-detect`) fetches only when detection finds a URL. Otherwise it shows its own error toast and does not fetch:
+
+| Condition | Toast |
+|---|---|
+| Nothing detected | `No RSS feed detected` (error) |
+| `error` event, or the request failed | `RSS re-detection failed` (error) |
 
 Pull-to-refresh calls `startFeedFetch(feedId)` on individual feed pages to fetch from the RSS source. On aggregate pages (Inbox, etc.), it only performs SWR `mutate()` as before.
 
