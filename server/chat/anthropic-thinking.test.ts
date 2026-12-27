@@ -114,6 +114,7 @@ describe('chat with a model that thinks by default', () => {
   it.each([
     ['only thinking', [thinking], 'max_tokens'],
     ['an empty text', [thinking, text('')], 'max_tokens'],
+    ['a blank text', [thinking, text('\n')], 'max_tokens'],
     ['a tool call cut off by the limit', [thinking, toolUse], 'max_tokens'],
     ['a refusal without output', [], 'refusal'],
   ])('reports an error instead of storing an empty answer: %s', async (_name, content, stopReason) => {

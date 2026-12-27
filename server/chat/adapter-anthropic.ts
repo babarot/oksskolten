@@ -43,7 +43,7 @@ function dropThinking(messages: Message[]): Message[] {
 }
 
 function hasAnswer(content: ContentBlock[]): boolean {
-  return content.some(b => b.type === 'tool_use' || (b.type === 'text' && b.text.length > 0))
+  return content.some(b => b.type === 'tool_use' || (b.type === 'text' && b.text.trim() !== ''))
 }
 
 export async function runAnthropicTurn(params: ChatTurnParams): Promise<RunChatTurnResult> {
