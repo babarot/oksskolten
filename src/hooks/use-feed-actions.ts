@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { useSWRConfig } from 'swr'
 import { apiPost, apiPatch, apiDelete } from '../lib/fetcher'
+import { reDetectFeed, type ReDetectOutcome } from '../lib/re-detect-feed'
 import type { FeedWithCounts, Category } from '../../shared/types'
 import type { KeyedMutator } from 'swr'
 import type { FetchResult } from './use-fetch-progress'
@@ -14,12 +15,18 @@ type ConfirmState =
   | { type: 'delete-feed' | 'enable-feed' | 'delete-category'; feed?: FeedWithCounts; category?: Category }
   | null
 
+export interface ReDetectFailure {
+  name: string
+  reason: Exclude<ReDetectOutcome, 'found'>
+}
+
 interface UseFeedActionsOpts {
   categorized: Map<number, FeedWithCounts[]>
   mutateFeeds: KeyedMutator<{ feeds: FeedWithCounts[]; bookmark_count: number; like_count: number; clip_feed_id: number | null }>
   mutateCategories: KeyedMutator<{ categories: Category[] }>
   startFeedFetch: (feedId: number) => Promise<FetchResult>
   onFetchComplete?: (result: FetchResult) => void
+  onReDetectFailed?: (failure: ReDetectFailure) => void
   onMarkAllRead?: () => void
   onDeleted?: () => void
 }
@@ -30,6 +37,7 @@ export function useFeedActions({
   mutateCategories,
   startFeedFetch,
   onFetchComplete,
+  onReDetectFailed,
   onMarkAllRead,
   onDeleted,
 }: UseFeedActionsOpts) {
@@ -113,14 +121,19 @@ export function useFeedActions({
   }
 
   async function handleReDetectFeed(feed: FeedWithCounts) {
+    let outcome: ReDetectOutcome
     try {
-      await apiPost(`/api/feeds/${feed.id}/re-detect`)
-      void mutateFeeds()
-      const result = await startFeedFetch(feed.id)
-      onFetchComplete?.(result)
-    } catch (err) {
-      void err
+      outcome = await reDetectFeed(feed.id)
+    } catch {
+      outcome = 'error'
     }
+    // Also when nothing was found: the server then clears the feed's saved URLs
+    void mutateFeeds()
+    if (outcome !== 'found') {
+      onReDetectFailed?.({ name: feed.name, reason: outcome })
+      return
+    }
+    await handleFetchFeed(feed)
   }
 
   async function handleConfirm() {

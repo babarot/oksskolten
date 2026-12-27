@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useFeedActions } from './use-feed-actions'
 import type { FeedWithCounts, Category } from '../../shared/types'
@@ -246,16 +246,59 @@ describe('useFeedActions', () => {
   })
 
   describe('re-detect', () => {
-    it('calls re-detect for feed and triggers fetch', async () => {
-      const opts = defaultOpts()
+    afterEach(() => vi.unstubAllGlobals())
+
+    // The endpoint answers with SSE, so the response is stubbed as the server sends it
+    function stubReDetect(...events: unknown[]) {
+      const body = events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('')
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })))
+    }
+
+    async function reDetect() {
+      const opts = defaultOpts({
+        startFeedFetch: vi.fn(() => Promise.resolve({ totalNew: 3 })),
+        onFetchComplete: vi.fn(),
+        onReDetectFailed: vi.fn(),
+      })
       const { result } = renderHook(() => useFeedActions(opts))
-      const feed = makeFeed({ id: 6 })
+      await act(async () => result.current.handleReDetectFeed(makeFeed({ id: 6, name: 'My Feed' })))
+      return opts
+    }
 
-      await act(async () => result.current.handleReDetectFeed(feed))
+    it('refreshes the feeds, fetches the articles and reports the result with the feed name', async () => {
+      stubReDetect({ type: 'stage', stage: 'discovery' }, { type: 'done', rss_url: 'https://example.com/feed', rss_bridge_url: null })
+      const opts = await reDetect()
 
-      expect(apiPost).toHaveBeenCalledWith('/api/feeds/6/re-detect')
+      expect(fetch).toHaveBeenCalledWith('/api/feeds/6/re-detect', expect.objectContaining({ method: 'POST' }))
       expect(opts.mutateFeeds).toHaveBeenCalled()
       expect(opts.startFeedFetch).toHaveBeenCalledWith(6)
+      expect(opts.onFetchComplete).toHaveBeenCalledWith({ totalNew: 3, name: 'My Feed' })
+      expect(opts.onReDetectFailed).not.toHaveBeenCalled()
+    })
+
+    it('reports that nothing was found, without fetching', async () => {
+      stubReDetect({ type: 'done', rss_url: null, rss_bridge_url: null })
+      const opts = await reDetect()
+
+      expect(opts.onReDetectFailed).toHaveBeenCalledWith({ name: 'My Feed', reason: 'not-found' })
+      expect(opts.mutateFeeds).toHaveBeenCalled()
+      expect(opts.startFeedFetch).not.toHaveBeenCalled()
+    })
+
+    it('reports an error event, without fetching', async () => {
+      stubReDetect({ type: 'stage', stage: 'discovery' }, { type: 'error', error: 'Blocked URL: private IP' })
+      const opts = await reDetect()
+
+      expect(opts.onReDetectFailed).toHaveBeenCalledWith({ name: 'My Feed', reason: 'error' })
+      expect(opts.startFeedFetch).not.toHaveBeenCalled()
+    })
+
+    it('reports a failed request, without fetching', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+      const opts = await reDetect()
+
+      expect(opts.onReDetectFailed).toHaveBeenCalledWith({ name: 'My Feed', reason: 'error' })
+      expect(opts.startFeedFetch).not.toHaveBeenCalled()
     })
   })
 

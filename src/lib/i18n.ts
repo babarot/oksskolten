@@ -856,6 +856,8 @@ const dict = {
   'toast.fetchedArticles': { ja: '${name}: ${count}件の新しい記事を取得', en: '${name}: Fetched ${count} new articles', zh: '${name}：获取了 ${count} 篇新文章'},
   'toast.noNewArticles': { ja: '${name}: 新着なし', en: '${name}: No new articles', zh: '${name}：无新文章'},
   'toast.fetchError': { ja: '${name}: フェッチに失敗しました', en: '${name}: Fetch failed', zh: '${name}：获取失败'},
+  'toast.reDetectNotFound': { ja: '${name}: RSSを検出できませんでした', en: '${name}: No RSS feed detected', zh: '${name}：未检测到 RSS'},
+  'toast.reDetectError': { ja: '${name}: RSSの再検出に失敗しました', en: '${name}: RSS re-detection failed', zh: '${name}：RSS 重新检测失败'},
   'toast.newVersion': { ja: '新しいバージョンが利用可能です', en: 'A new version is available', zh: '有新版本可用'},
   'toast.reload': { ja: '更新', en: 'Reload', zh: '重新加载'},
 } as const
