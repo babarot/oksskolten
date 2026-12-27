@@ -96,6 +96,21 @@ describe('postClean — exact selectors', () => {
     expect(text).not.toContain('John Doe')
   })
 
+  it('removes author archive links but keeps arXiv per-author search links', () => {
+    const text = postCleanAndGetText(
+      '<div class="authors"><span class="descriptor">Authors:</span>'
+      + '<a href="https://arxiv.org/search/cs?searchtype=author&query=Jing,+B">Bowen Jing</a>, '
+      + '<a href="https://arxiv.org/search/cs?searchtype=author&query=Wang,+M">Mingxin Wang</a></div>'
+      + '<div class="byline"><a href="/author/john-doe/">John Doe</a></div>',
+      // Scoring off: this test is about selector matching, and a two-name
+      // author list is legitimately link-dense enough for the scorer to drop.
+      { disableScoring: true },
+    )
+    expect(text).toContain('Bowen Jing')
+    expect(text).toContain('Mingxin Wang')
+    expect(text).not.toContain('John Doe')
+  })
+
   it('removes date elements', () => {
     const text = postCleanAndGetText(
       '<span class="date">March 1, 2024</span><p>Article content.</p>',
