@@ -2,6 +2,7 @@ import { getSetting } from '../db.js'
 import { getProvider } from '../providers/llm/index.js'
 import { googleTranslate } from '../providers/translate/google-translate.js'
 import { deeplTranslate } from '../providers/translate/deepl.js'
+import { getTranslateTargetLang } from '../lib/translate-lang.js'
 import { TASK_DEFAULTS } from '../../shared/models.js'
 import { DEFAULT_LANGUAGE, languageName } from '../../shared/lang.js'
 
@@ -46,7 +47,7 @@ ${fullText}`
 }
 
 function buildTranslatePrompt(fullText: string): string {
-  const lang = getSetting('translate.target_lang') || getSetting('general.language') || DEFAULT_LANGUAGE
+  const lang = getTranslateTargetLang()
   const targetLang = languageName(lang)
   return `Translate the following article into ${targetLang}.
 Translate every word faithfully — do not summarize, compress, or omit anything.
@@ -175,12 +176,8 @@ export async function streamTranslateArticle(
   return { fullTextTranslated: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, billingMode: r.billingMode, model: r.model }
 }
 
-function getTargetLang(): string {
-  return getSetting('translate.target_lang') || getSetting('general.language') || DEFAULT_LANGUAGE
-}
-
 async function runGoogleTranslate(fullText: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
-  const result = await googleTranslate(fullText, getTargetLang())
+  const result = await googleTranslate(fullText, getTranslateTargetLang())
   return {
     fullTextTranslated: result.translatedText,
     inputTokens: result.characters,
@@ -192,7 +189,7 @@ async function runGoogleTranslate(fullText: string): Promise<{ fullTextTranslate
 }
 
 async function runDeepl(fullText: string): Promise<{ fullTextTranslated: string } & AiTextResult> {
-  const result = await deeplTranslate(fullText, getTargetLang())
+  const result = await deeplTranslate(fullText, getTranslateTargetLang())
   return {
     fullTextTranslated: result.translatedText,
     inputTokens: result.characters,

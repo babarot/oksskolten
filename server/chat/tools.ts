@@ -17,8 +17,7 @@ import {
 import { buildMeiliFilter, meiliSearch } from '../search/client.js'
 import { isSearchReady } from '../search/sync.js'
 import { summarizeArticle, translateArticle } from '../fetcher.js'
-import { getSetting } from '../db/settings.js'
-import { DEFAULT_LANGUAGE } from '../../shared/lang.js'
+import { getTranslateTargetLang } from '../lib/translate-lang.js'
 import { articleUrlToPath } from '../../shared/url.js'
 
 /** Convert a UTC datetime string from SQLite to a local-time ISO-like string */
@@ -328,7 +327,7 @@ const summarizeArticlesTool: ToolDef = {
 
 const translateArticleTool: ToolDef = {
   name: 'translate_article',
-  description: 'Translate an article into the user\'s preferred language. Returns cached translation if already translated.',
+  description: 'Translate an article into the user\'s translation language (a setting; the UI language when not set). Returns cached translation if already translated into it.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -337,15 +336,15 @@ const translateArticleTool: ToolDef = {
     required: ['article_id'],
   },
   execute: async (input) => {
-    const userLang = getSetting('general.language') || DEFAULT_LANGUAGE
+    const targetLang = getTranslateTargetLang()
     const article = getArticleById(input.article_id as number) as ArticleDetail | undefined
     if (!article) return JSON.stringify({ error: 'Article not found' })
-    if (article.full_text_translated && article.translated_lang === userLang) return JSON.stringify({ full_text_translated: article.full_text_translated, cached: true })
+    if (article.full_text_translated && article.translated_lang === targetLang) return JSON.stringify({ full_text_translated: article.full_text_translated, cached: true })
     if (!article.full_text) return JSON.stringify({ error: 'No full text available' })
-    if (article.lang === userLang) return JSON.stringify({ error: `Article is already in ${userLang}` })
+    if (article.lang === targetLang) return JSON.stringify({ error: `Article is already in ${targetLang}` })
 
     const { fullTextTranslated } = await translateArticle(article.full_text)
-    updateArticleContent(article.id, { full_text_translated: fullTextTranslated, translated_lang: userLang })
+    updateArticleContent(article.id, { full_text_translated: fullTextTranslated, translated_lang: targetLang })
     updateScore(article.id)
     return JSON.stringify({ full_text_translated: fullTextTranslated })
   },
