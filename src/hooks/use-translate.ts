@@ -13,8 +13,11 @@ export function useTranslate(
   article: Pick<Article, 'id' | 'full_text_translated'> | undefined,
   metrics: ReturnType<typeof useMetrics>,
 ) {
-  const [viewMode, setViewMode] = useState<ViewMode>('original')
+  const [selectedMode, setViewMode] = useState<ViewMode>('original')
   const [fullTextTranslated, setFullTextTranslated] = useState<string | null>(null)
+  // The translation can go away after it was selected: the caller drops it as stale once the settings
+  // arrive with another target language. Show the original then, not an empty body.
+  const viewMode: ViewMode = fullTextTranslated ? selectedMode : 'original'
 
   const initializedIdRef = useRef<number | null>(null)
   useEffect(() => {

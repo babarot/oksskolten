@@ -453,4 +453,47 @@ describe('ArticleDetail translation display', () => {
     expect(screen.getByText('Translated body')).toBeTruthy()
     expect(screen.queryByText('コンテンツがありません')).toBeNull()
   })
+
+  // The settings arrive after the article, so the target language is unknown on the first render
+  const renderBeforeSettings = (stored: { full_text_translated: string; translated_lang: string }) => {
+    const cache = new Map()
+    const tree = (translateTargetLang: string | null) => (
+      <MemoryRouter>
+        <LocaleContext.Provider value={{ locale: 'ja', setLocale: vi.fn() }}>
+          <TooltipProvider>
+            <SWRConfig value={{ provider: () => cache, fallback: { [articleKey]: { ...article, ...stored } }, revalidateOnMount: false }}>
+              <Routes>
+                <Route element={<OutletWrapper translateTargetLang={translateTargetLang} />}>
+                  <Route path="*" element={<ArticleDetail articleUrl={articleUrl} />} />
+                </Route>
+              </Routes>
+            </SWRConfig>
+          </TooltipProvider>
+        </LocaleContext.Provider>
+      </MemoryRouter>
+    )
+    const { rerender } = render(tree(null))
+    return { settingsArrive: (translateTargetLang: string | null) => rerender(tree(translateTargetLang)) }
+  }
+
+  it('falls back to the original when the settings show that the stored translation is stale', () => {
+    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '古い日本語訳', translated_lang: 'ja' })
+    expect(screen.getByText('古い日本語訳')).toBeTruthy()
+
+    settingsArrive('zh')
+
+    expect(screen.queryByText('コンテンツがありません')).toBeNull()
+    expect(screen.getByText('Original body')).toBeTruthy()
+    expect(screen.queryByText('古い日本語訳')).toBeNull()
+    expect(screen.getByRole('button', { name: '翻訳' })).toBeTruthy()
+  })
+
+  it('shows the translation at once and keeps it when no target language is set', () => {
+    const { settingsArrive } = renderBeforeSettings({ full_text_translated: '日本語訳', translated_lang: 'ja' })
+    expect(screen.getByText('日本語訳')).toBeTruthy()
+
+    settingsArrive(null)
+
+    expect(screen.getByText('日本語訳')).toBeTruthy()
+  })
 })

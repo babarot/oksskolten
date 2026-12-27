@@ -57,6 +57,20 @@ describe('useTranslate', () => {
     expect(result.current.viewMode).toBe('original')
   })
 
+  it('falls back to original when the translation goes away', () => {
+    const metrics = mockMetrics()
+    const { result, rerender } = renderHook(
+      ({ article }) => useTranslate(article, metrics),
+      { initialProps: { article: { id: 1, full_text_translated: '翻訳' as string | null } } },
+    )
+    expect(result.current.viewMode).toBe('translated')
+
+    rerender({ article: { id: 1, full_text_translated: null } })
+
+    expect(result.current.fullTextTranslated).toBeNull()
+    expect(result.current.viewMode).toBe('original')
+  })
+
   it('uses streamPost for streaming translation', async () => {
     mockStreamPost.mockImplementation((_url: string, onDelta: (text: string) => void) => {
       onDelta('翻訳テキスト')
