@@ -7,6 +7,7 @@ import {
   markArticleSeen,
   createCategory,
   updateArticleContent,
+  upsertSetting,
 } from '../db.js'
 
 // Mock fetcher AI calls
@@ -394,6 +395,69 @@ describe('translate_article', () => {
 
     const result = JSON.parse(await executeTool('translate_article', { article_id: id }))
     expect(result.error).toBe('Article is already in en')
+  })
+
+  describe('when the translation language differs from the UI language', () => {
+    beforeEach(() => {
+      upsertSetting('general.language', 'en')
+      upsertSetting('translate.target_lang', 'ja')
+    })
+
+    it('saves the translation under the translation language', async () => {
+      const feed = seedFeed()
+      const id = seedArticle(feed.id, { full_text: 'Texte en français', lang: 'fr' })
+
+      await executeTool('translate_article', { article_id: id })
+      const article = getArticleById(id)
+      expect(article?.full_text_translated).toBe('モック翻訳テキスト')
+      expect(article?.translated_lang).toBe('ja')
+    })
+
+    it('returns the cached translation in the translation language', async () => {
+      const feed = seedFeed()
+      const id = seedArticle(feed.id, { full_text: 'Texte en français', lang: 'fr' })
+      updateArticleContent(id, { full_text_translated: 'Existing translation', translated_lang: 'ja' })
+
+      const result = JSON.parse(await executeTool('translate_article', { article_id: id }))
+      expect(result).toEqual({ full_text_translated: 'Existing translation', cached: true })
+    })
+
+    it('replaces a translation marked with the UI language', async () => {
+      const feed = seedFeed()
+      const id = seedArticle(feed.id, { full_text: 'Texte en français', lang: 'fr' })
+      updateArticleContent(id, { full_text_translated: 'Mislabeled translation', translated_lang: 'en' })
+
+      const result = JSON.parse(await executeTool('translate_article', { article_id: id }))
+      expect(result.cached).toBeUndefined()
+      expect(getArticleById(id)?.translated_lang).toBe('ja')
+    })
+
+    it('translates an article written in the UI language', async () => {
+      const feed = seedFeed()
+      const id = seedArticle(feed.id, { full_text: 'English text', lang: 'en' })
+
+      const result = JSON.parse(await executeTool('translate_article', { article_id: id }))
+      expect(result.error).toBeUndefined()
+      expect(getArticleById(id)?.translated_lang).toBe('ja')
+    })
+
+    it('returns error when article is already in the translation language', async () => {
+      const feed = seedFeed()
+      const id = seedArticle(feed.id, { full_text: 'Japanese text', lang: 'ja' })
+
+      const result = JSON.parse(await executeTool('translate_article', { article_id: id }))
+      expect(result.error).toBe('Article is already in ja')
+    })
+  })
+
+  it('falls back to the UI language when no translation language is set', async () => {
+    upsertSetting('general.language', 'ja')
+    upsertSetting('translate.target_lang', '')
+    const feed = seedFeed()
+    const id = seedArticle(feed.id, { full_text: 'English text', lang: 'en' })
+
+    await executeTool('translate_article', { article_id: id })
+    expect(getArticleById(id)?.translated_lang).toBe('ja')
   })
 })
 
