@@ -48,6 +48,36 @@ Each environment keeps its database in `<worktree>/.dev/data/rss.db` (ignored by
 
 The template is a copy of a production database with every secret removed. `mise run dev:template` makes it from `data-prod/rss.db` of the folder registered with `mise run prod:init`, or from `--source <path>`. The production database is only read. The copy keeps feeds, categories, articles and chats, and appearance and reading settings; it drops users, passkeys, API tokens, LLM API keys and every setting not on an allow-list, and the task checks the result before installing it. LLM keys are entered again in each environment's settings.
 
+## Using a mock of the Anthropic API
+
+To try summaries, translations or chat without calling the real API, point the server at a mock on your machine. The Anthropic SDK reads `ANTHROPIC_BASE_URL`. `mise run dev:up` takes no override file, so start the environment with it first, then recreate the server with `docker compose`.
+
+1. Run a mock that answers `POST /v1/messages`, here on port 4010. It must support both forms: a JSON message, and server-sent events when the request has `"stream": true`.
+2. Write the override to `.dev/mock.yaml` (ignored by git):
+
+   ```yaml
+   services:
+     server:
+       environment:
+         ANTHROPIC_BASE_URL: http://host.docker.internal:4010
+   ```
+
+3. In the same worktree, recreate the server with it. Set `name` to the environment's name, as shown by `mise run dev:ls`, and check that the last command prints the mock's URL:
+
+   ```bash
+   name=my-feature
+   OKSSKOLTEN_DEV_NAME=$name \
+   OKSSKOLTEN_DEV_IMAGE_TAG=$(docker inspect -f '{{.Config.Image}}' oksskolten-dev-$name-server-1 | cut -d: -f2) \
+     docker compose --env-file /dev/null -f compose.dev.yaml -f .dev/mock.yaml -p oksskolten-dev-$name up -d --no-deps --wait server
+   docker exec oksskolten-dev-$name-server-1 printenv ANTHROPIC_BASE_URL
+   ```
+
+4. In the environment's settings, choose Anthropic as the provider and enter a fake API key. Some key is required, but it only reaches the mock.
+
+Saved summaries and translations are returned without a request, and every article of the demo seed has both. Use another article, such as a clipped one.
+
+`mise run dev:up` recreates the server without the override, which points it at the real API again.
+
 ## How it works
 
 ```

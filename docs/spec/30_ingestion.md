@@ -115,15 +115,25 @@ flowchart TD
 
 The fetch + fallback + language detection logic is encapsulated in a single exported function `fetchArticleContent()` in `server/fetcher.ts`. Both the Cron pipeline (`processArticle`) and the clip save endpoint (`POST /api/articles/from-url`) call this function, ensuring identical behavior for full-text retrieval, FlareSolverr fallback, bot-block detection, and language detection. See [Clip spec](./80_feature_clip.md#shared-fetch-pipeline-with-rss-feeds) for the option differences between RSS and clip invocations.
 
-**RSS Content Fallback**: When page-level extraction fails or returns insufficient content, `fetchArticleContent` falls back to the RSS feed's inline content (`<description>` / `<content:encoded>`). The fallback triggers when any of the following conditions are met:
+**RSS Content Fallback**: When page-level extraction fails or returns insufficient content, `fetchArticleContent` falls back to the RSS feed's inline content (`<description>` / `<content:encoded>`). The fallback triggers when any of the following conditions are met (`bodyText` is the extracted text without the added Authors line):
 
-1. `fullText` is `null` (fetch completely failed)
-2. `fullText` matches bot-block patterns (e.g., "checking your browser")
-3. `fullText` is shorter than `MIN_EXTRACTED_LENGTH` (200 chars)
+1. `bodyText` is empty or `null` (fetch completely failed)
+2. `bodyText` matches bot-block patterns (e.g., "checking your browser")
+3. `bodyText` is shorter than `MIN_EXTRACTED_LENGTH` (200 chars)
 
 When the fallback triggers, the RSS content is only used if it is more substantial (by character count) than whatever was extracted from the page. RSS HTML content is converted to Markdown via `convertHtmlToMarkdown()` in `server/fetcher/markdown-utils.ts`, which auto-detects HTML vs plain text/Markdown and only applies Turndown for HTML input.
 
 This addresses SPA sites where even FlareSolverr returns rendered HTML but `preClean` removes `display: none` elements, leaving Readability with an effectively empty DOM — while the RSS feed itself often contains the full article content (as used by readers like Feedly).
+
+**Adding text to the extracted body**: Three decisions compare the length of the body with `MIN_EXTRACTED_LENGTH`. Text added to `fullText`, such as the Authors line, can make an almost empty page look complete to them, so check each one when you add something:
+
+| Decision | Where | What it measures |
+|---|---|---|
+| Retry with FlareSolverr, and keep the longer result | `fetchFullText` in `server/fetcher/content.ts` | `bodyText`, without the added text |
+| Use the RSS content instead | `fetchArticleContent` in `server/fetcher.ts` | `bodyText`, without the added text |
+| Replace a saved body with the RSS content on a later fetch, bypassing the feed's HTTP cache | `getArticlesNeedingRefresh` and `countStaleArticlesByFeed` in `server/db/articles.ts`, used in `server/fetcher.ts` | The saved `full_text`, including any added text |
+
+The last one cannot tell added text from the body. `fetchArticleContent` therefore saves `bodyText` alone when it is under the limit.
 
 ### Full-Text Retrieval and Markdown Conversion Pipeline
 
