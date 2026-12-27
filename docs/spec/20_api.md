@@ -550,9 +550,9 @@ Batch response (without `stream` parameter):
 
 **POST /api/articles/:id/translate** — Article translation (on-demand)
 
-Translates the article into the user's configured language (`general.language` setting). Returns the cached translation if `full_text_translated` exists and `translated_lang` matches the current language. If the language setting changes, stale translations are treated as absent and re-translated on next request.
+Translates the article into the target language: the `translate.target_lang` setting, or `general.language` when it is not set, or the default language when neither is. Returns the cached translation if `full_text_translated` exists and `translated_lang` matches the target language. If the target language changes, stale translations are treated as absent and re-translated on next request.
 
-Returns `400` if `full_text` is NULL. Returns `400` if the article is already in the user's language.
+Returns `400` if `full_text` is NULL. Returns `400` if the article is already in the target language.
 
 Query parameter `stream=1` for SSE streaming response (same format as summarize).
 
@@ -634,7 +634,6 @@ Response headers:
 {
   "name": "Cloudflare Blog",
   "url": "https://blog.cloudflare.com",
-  "rss_bridge_url": null,
   "category_id": 1
 }
 ```
@@ -643,7 +642,6 @@ Response headers:
 |---|---|---|
 | `url` | Yes | Blog top URL |
 | `name` | No | Display name (auto-uses RSS feed title or hostname if omitted) |
-| `rss_bridge_url` | No | URL when using RSSBridge |
 | `category_id` | No | Category ID |
 | `discovered_rss_url` | No | HTTPS URL of a previously discovered RSS feed. When set, skip discovery and use this URL directly (Phase 2: user chose "whole site"). |
 | `discovered_rss_title` | No | Title of the discovered RSS feed. Used for auto-naming when `name` is omitted. |
@@ -651,21 +649,21 @@ Response headers:
 
 Processing flow:
 1. Check `url` for duplicates → `409 { "error": "Feed URL already exists" }` on duplicate
-2. If `rss_bridge_url` is specified, use it as-is
-3. If not specified, resolve the RSS URL through a 3-step fallback chain:
+2. If `discovered_rss_url` or `force_page_selector` is set, skip the steps described in the table above
+3. Otherwise, resolve the RSS URL through a 3-step fallback chain:
    - **Step 1: RSS auto-discovery** — Fetch the URL; if Content-Type is `xml`/`atom`/`rss`, adopt it directly as a feed. Otherwise, parse as HTML and look for `<link rel="alternate">` → try candidate paths (`/feed`, `/feed.xml`, `/rss`, `/rss.xml`, `/atom.xml`, `/index.xml`) → save to `rss_url` if found
-     - **Bot auth fallback**: If the normal fetch returns 403, retry via FlareSolverr. When FlareSolverr is used, automatically set `requires_js_challenge = 1`, and all subsequent RSS fetching and article full-text fetching also go through FlareSolverr
+     - **Bot auth fallback**: If the normal fetch of the page returns a non-2xx status or fails at the network level (DNS, timeout, etc.), retry via FlareSolverr. If FlareSolverr returned the page and this same request creates the feed (Step 2 or 3 found a URL), the feed is saved with `requires_js_challenge = 1`, and its article full-text fetching also goes through FlareSolverr
      - **Refused URL**: If the URL is private/loopback, or redirects to one, and `ALLOW_PRIVATE_URLS` is not set, stop here with an `error` event (`Blocked URL: ...`). The same applies to `POST /api/feeds/:id/re-detect`, which then keeps the feed's saved URLs
    - **Step 2: RSS Bridge findfeed** — If `RSS_BRIDGE_URL` is set, query with `?action=findfeed` → save to `rss_bridge_url` if found
    - **Step 3: CssSelectorBridge auto-estimation** — Use an LLM to analyze the page HTML and estimate the article list CSS selector → generate and validate a CssSelectorBridge URL → save to `rss_bridge_url` (see the "CssSelectorBridge Auto-Estimation" section for details)
-   - All failed → return `201` with `rss_url = null`, `rss_bridge_url = null`. The frontend prompts the user to enter `rss_bridge_url`
+   - All failed → send an `error` event (`RSS could not be detected for this URL`, or `Could not extract content from this page` with `force_page_selector`) and end the stream. No feed is created
 4. Once the RSS URL is determined, execute `fetchSingleFeed` in the background (fire-and-forget)
 
 The response is `text/event-stream` (SSE), notifying progress for each step in real time:
 
 ```
 data: {"type":"step","step":"rss-discovery","status":"running"}
-data: {"type":"step","step":"flaresolverr","status":"running"}       // Only appears when bot auth is needed
+data: {"type":"step","step":"flaresolverr","status":"running"}       // Only appears when FlareSolverr returned the page
 data: {"type":"step","step":"flaresolverr","status":"done","found":true}
 data: {"type":"step","step":"rss-discovery","status":"done","found":true}
 data: {"type":"step","step":"rss-bridge","status":"skipped"}
@@ -675,7 +673,7 @@ data: {"type":"done","feed":{"id":1,"name":"...","rss_url":"...","rss_bridge_url
 
 Step names: `rss-discovery`, `flaresolverr` (conditional), `rss-bridge`, `css-selector`
 Statuses: `pending`, `running`, `done`, `skipped`
-The `flaresolverr` step is a child step of RSS discovery and is displayed hierarchically in the UI. It does not appear under normal conditions (when bot auth is not needed).
+The `flaresolverr` step is a child step of RSS discovery and is displayed hierarchically in the UI. It does not appear when the normal fetch of the page succeeds.
 
 **Two-phase choice flow**: When Step 1 finds an RSS feed, the server sends a `choice_needed` event and ends the SSE stream without creating a feed:
 ```
@@ -891,18 +889,29 @@ Unset items are `null`.
 | `reading.show_feed_activity` | `"on"` / `"off"` |
 | `reading.chat_position` | `"fab"` / `"inline"` |
 | `reading.article_open_mode` | `"page"` / `"overlay"` / `"split"` |
+| `reading.category_unread_only` | `"on"` / `"off"` |
+| `reading.keyboard_navigation` | `"on"` / `"off"` |
+| `reading.keybindings` | JSON string with exactly the keys `next`, `prev`, `bookmark` and `openExternal`, each a different single printable ASCII character. Empty string to delete |
 | `appearance.highlight_theme` | Any string (theme name). Empty string to delete |
 | `appearance.font_family` | Any string (font name). Empty string to delete |
 | `appearance.list_layout` | `"list"` / `"card"` / `"magazine"` / `"compact"` |
 | `appearance.mascot` | `"off"` / `"dream-puff"` / `"sleepy-giant"` |
-| `chat.provider` | `"anthropic"` / `"gemini"` / `"openai"` / `"claude-code"` |
-| `chat.model` | Model ID depending on the provider |
-| `summary.provider` | `"anthropic"` / `"gemini"` / `"openai"` / `"claude-code"` |
-| `summary.model` | Model ID depending on the provider |
+| `chat.provider` | `"anthropic"` / `"gemini"` / `"openai"` / `"claude-code"` / `"ollama"` / `"vllm"` |
+| `chat.model` | Model ID depending on the provider (any string for ollama / vllm) |
+| `summary.provider` | `"anthropic"` / `"gemini"` / `"openai"` / `"claude-code"` / `"ollama"` / `"vllm"` |
+| `summary.model` | Model ID depending on the provider (any string for ollama / vllm) |
 | `summary.max_tokens` | Positive integer 1-200000 (max output tokens for summarization; default 2048). Empty string to delete |
-| `translate.provider` | `"anthropic"` / `"gemini"` / `"openai"` / `"claude-code"` / `"google-translate"` / `"deepl"` |
-| `translate.model` | Model ID depending on the provider (not needed for google-translate / deepl) |
+| `translate.provider` | `"anthropic"` / `"gemini"` / `"openai"` / `"claude-code"` / `"ollama"` / `"vllm"` / `"google-translate"` / `"deepl"` |
+| `translate.model` | Model ID depending on the provider (any string for ollama / vllm; not needed for google-translate / deepl) |
 | `translate.max_tokens` | Positive integer 1-200000 (max output tokens for translation; default 16384). Empty string to delete |
+| `translate.target_lang` | `"ja"` / `"en"` / `"zh"` / `"ru"`. Empty string to delete (`general.language` is used then) |
+| `ollama.base_url` | Any string (Ollama URL). Empty string to delete |
+| `ollama.custom_headers` | Any string (JSON object of HTTP headers). Empty string to delete |
+| `vllm.base_url` | Any string (vLLM URL). Empty string to delete |
+| `custom_themes` | Any string (JSON of the imported themes). Empty string to delete |
+| `retention.enabled` | `"on"` / `"off"` |
+| `retention.read_days` | Positive integer 1-9999. Empty string to delete |
+| `retention.unread_days` | Positive integer 1-9999. Empty string to delete |
 
 
 **GET /api/settings/api-keys/:provider** — Check API key configuration status (auth required)
