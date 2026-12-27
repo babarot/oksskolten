@@ -18,6 +18,9 @@ export async function assertSafeUrl(url: string): Promise<void> {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`Blocked URL: disallowed protocol ${parsed.protocol}`)
   }
+  if (process.env.ALLOW_PRIVATE_URLS === '1' || process.env.ALLOW_PRIVATE_URLS === 'true') {
+    return
+  }
   const hostname = parsed.hostname
   if (hostname === 'localhost' || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
     throw new Error(`Blocked URL: private hostname ${hostname}`)

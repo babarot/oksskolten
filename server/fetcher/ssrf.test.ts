@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { assertSafeUrl, safeFetch } from './ssrf.js'
 
 // Mock dns lookup
@@ -12,6 +12,10 @@ vi.stubGlobal('fetch', mockFetch)
 beforeEach(() => {
   vi.clearAllMocks()
   mockLookup.mockResolvedValue({ address: '93.184.216.34', family: 4 })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 // ---------------------------------------------------------------------------
@@ -117,6 +121,39 @@ describe('assertSafeUrl', () => {
       await expect(assertSafeUrl('http://172.32.0.1')).resolves.toBeUndefined()
     })
   })
+
+  describe('ALLOW_PRIVATE_URLS', () => {
+    it.each(['1', 'true'])('allows private IP literals when set to %s', async (value) => {
+      vi.stubEnv('ALLOW_PRIVATE_URLS', value)
+      await expect(assertSafeUrl('http://192.168.1.1')).resolves.toBeUndefined()
+      await expect(assertSafeUrl('http://[::1]')).resolves.toBeUndefined()
+    })
+
+    it.each(['1', 'true'])('allows private hostnames when set to %s', async (value) => {
+      vi.stubEnv('ALLOW_PRIVATE_URLS', value)
+      await expect(assertSafeUrl('http://localhost')).resolves.toBeUndefined()
+      await expect(assertSafeUrl('http://service.internal')).resolves.toBeUndefined()
+    })
+
+    it.each(['1', 'true'])('allows hostnames that resolve to private IPs when set to %s', async (value) => {
+      vi.stubEnv('ALLOW_PRIVATE_URLS', value)
+      mockLookup.mockResolvedValue({ address: '192.168.20.143', family: 4 })
+      await expect(assertSafeUrl('http://rsshub.example')).resolves.toBeUndefined()
+      expect(mockLookup).not.toHaveBeenCalled()
+    })
+
+    it('still blocks non-http protocols', async () => {
+      vi.stubEnv('ALLOW_PRIVATE_URLS', '1')
+      await expect(assertSafeUrl('file:///etc/passwd')).rejects.toThrow('disallowed protocol')
+      await expect(assertSafeUrl('ftp://127.0.0.1')).rejects.toThrow('disallowed protocol')
+    })
+
+    it.each(['0', 'false', 'yes'])('keeps blocking private URLs when set to %s', async (value) => {
+      vi.stubEnv('ALLOW_PRIVATE_URLS', value)
+      await expect(assertSafeUrl('http://192.168.1.1')).rejects.toThrow('private IP')
+      await expect(assertSafeUrl('http://localhost')).rejects.toThrow('private hostname')
+    })
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -132,6 +169,17 @@ describe('safeFetch', () => {
   it('rejects private URL without calling fetch', async () => {
     await expect(safeFetch('http://127.0.0.1')).rejects.toThrow('private IP')
     expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it('fetches private URLs when ALLOW_PRIVATE_URLS is set', async () => {
+    vi.stubEnv('ALLOW_PRIVATE_URLS', '1')
+    mockFetch.mockResolvedValue(new Response('ok', { status: 200 }))
+    const res = await safeFetch('http://127.0.0.1')
+    expect(res.status).toBe(200)
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://127.0.0.1',
+      expect.objectContaining({ redirect: 'manual' }),
+    )
   })
 
   it('follows safe redirects', async () => {
