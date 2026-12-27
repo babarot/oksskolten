@@ -49,6 +49,7 @@ Cron runs at 5-minute intervals (`*/5 * * * *`) and processes only feeds whose `
    2d. Parse RSS/Atom with feedsmith -> fast-xml-parser fallback chain
        (Supports RSS 2.0 / Atom 1.0 / RSS 1.0 (RDF))
        See "RSS Parsing and URL Extraction Flow" below for parsing and URL extraction details
+       Relative article links are resolved against the URL the feed was served from
    2f. Remove URL tracking parameters (Miniflux method)
        - After parsing and before duplicate checking, strip 60+ tracking parameters from all article URLs
        - Targets: utm_*, mtm_*, fbclid, gclid, msclkid, twclid, mc_cid, _hsenc, etc.

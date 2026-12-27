@@ -302,6 +302,58 @@ describe('fetchAndParseRss', () => {
     expect(post2?.url).toBe('https://example.com/atom-2')
   })
 
+  it.each([
+    ['feedsmith', false],
+    ['fast-xml-parser', true],
+  ])('resolves relative article links against the feed URL (%s)', async (_parser, shouldFail) => {
+    feedsmithShouldFail = shouldFail
+    const feed = { id: 1, name: 'test', url: 'https://example.com', rss_url: 'https://example.com/blog/feed.xml' } as any
+
+    mockSafeFetch.mockResolvedValue(mockResponse(`<?xml version="1.0"?>
+<rss version="2.0">
+  <channel>
+    <title>Relative links</title>
+    <link>/</link>
+    <item><title>Root</title><link>/posts/root/</link></item>
+    <item><title>Page</title><link>page.html</link></item>
+    <item><title>No scheme</title><link>//cdn.example.com/post</link></item>
+    <item><title>Tracked</title><link>/posts/tracked/?utm_source=rss</link></item>
+    <item><title>Absolute</title><link>https://other.example/日本語/%e3%81%82</link></item>
+  </channel>
+</rss>`))
+    expect((await fetchAndParseRss(feed)).items.map(i => i.url)).toEqual([
+      'https://example.com/posts/root/',
+      'https://example.com/blog/page.html',
+      'https://cdn.example.com/post',
+      'https://example.com/posts/tracked/',
+      'https://other.example/日本語/%e3%81%82',
+    ])
+
+    mockSafeFetch.mockResolvedValue(mockResponse(`<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Relative links</title>
+  <entry>
+    <title>Post</title>
+    <link href="/2024/01/post.html" rel="alternate" type="text/html"/>
+    <id>/2024/01/post</id>
+    <updated>2024-01-01T00:00:00Z</updated>
+  </entry>
+</feed>`))
+    expect((await fetchAndParseRss(feed)).items.map(i => i.url)).toEqual(['https://example.com/2024/01/post.html'])
+  })
+
+  it('resolves relative article links against the URL the feed was redirected to', async () => {
+    const xml = '<rss version="2.0"><channel><item><title>Post</title><link>/post/</link></item></channel></rss>'
+    mockSafeFetch.mockResolvedValue({ ...mockResponse(xml), url: 'https://new.example.com/feed.xml' })
+
+    const { items } = await fetchAndParseRss({
+      id: 1, name: 'test', url: 'https://example.com',
+      rss_url: 'https://example.com/feed.xml',
+    } as any)
+
+    expect(items[0].url).toBe('https://new.example.com/post/')
+  })
+
   it('normalizes dates to ISO format', async () => {
     mockSafeFetch.mockResolvedValue(mockResponse(RSS_XML))
 
