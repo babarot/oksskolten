@@ -86,6 +86,8 @@ Right-click → Re-detect RSS (`POST /api/feeds/:id/re-detect`) fetches only whe
 
 Pull-to-refresh calls `startFeedFetch(feedId)` on individual feed pages to fetch from the RSS source. On aggregate pages (Inbox, etc.), it only performs SWR `mutate()` as before.
 
+**New articles after a fetch**: When a feed fetch ends, however it was started (sidebar, category, multi-selection, pull-to-refresh, after adding a feed), the new articles are added to the feed, category and Inbox lists: at once to the open one, and to the others when they are opened again. Articles already in the list stay, including those read since an unread list was loaded, and the scroll position and the selected article are kept. At the top of the list, the new articles appear above. With auto-mark-read, an article added above the screen is marked as read only after it has been scrolled into view and past. See [ADR-007](../adr/007-articles-from-a-fetch-are-added-to-the-list-not-loaded-in-its-place.md).
+
 **Fetch progress sharing**: The `useFetchProgress` hook is shared via `FetchProgressContext`, allowing the sidebar and article list to reference the same progress state.
 
 **Cache invalidation**: After mutations, related caches are revalidated using `mutate()`.

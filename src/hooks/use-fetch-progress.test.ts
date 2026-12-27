@@ -12,6 +12,7 @@ vi.mock('../lib/fetcher', () => ({
 }))
 
 import { useFetchProgress } from './use-fetch-progress'
+import { getArticlesFetchedCount } from '../lib/articles-fetched'
 
 function mockSSEFetch(events: Array<{ type: string; feed_id: number; total?: number; fetched?: number }>) {
   const lines = events.map(e => `data: ${JSON.stringify(e)}`).join('\n') + '\n'
@@ -97,6 +98,16 @@ describe('useFetchProgress', () => {
       expect(mockGlobalMutate).toHaveBeenCalled()
       consoleError.mockRestore()
     })
+  })
+
+  it.each(['startFeedFetch', 'subscribeFeedFetch'] as const)('%s tells the article lists when it ends', async (method) => {
+    vi.stubGlobal('fetch', mockSSEFetch([{ type: 'feed-complete', feed_id: 7 }]))
+    const before = getArticlesFetchedCount()
+    const { result } = renderHook(() => useFetchProgress())
+
+    await act(async () => { await result.current[method](7) })
+
+    expect(getArticlesFetchedCount()).toBe(before + 1)
   })
 
   describe('subscribeFeedFetch', () => {

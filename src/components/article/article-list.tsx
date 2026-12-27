@@ -23,17 +23,12 @@ import { FeedErrorBanner } from '../feed/feed-error-banner'
 import { Skeleton } from '../ui/skeleton'
 import { useKeyboardNavigationContext } from '../../contexts/keyboard-navigation-context'
 import { useKeyboardNavigation } from '../../hooks/use-keyboard-navigation'
+import { notYetShownIds, useAddFetchedArticles } from '../../hooks/use-add-fetched-articles'
+import { useKeepScrollPosition } from '../../hooks/use-keep-scroll-position'
 import { apiPatch } from '../../lib/fetcher'
+import type { ArticlesResponse } from '../../lib/add-new-articles'
 import type { ArticleListItem, FeedWithCounts } from '../../../shared/types'
 import type { LayoutName } from '../../data/layouts'
-
-interface ArticlesResponse {
-  articles: ArticleListItem[]
-  total: number
-  has_more: boolean
-  total_without_floor?: number
-  total_all?: number
-}
 
 const PAGE_SIZE = 20
 
@@ -86,8 +81,7 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
   const { t } = useI18n()
   const { progress, startFeedFetch } = useFetchProgressContext()
   const { mutate: globalMutate } = useSWRConfig()
-  const getKey = (pageIndex: number, previousPageData: ArticlesResponse | null) => {
-    if (previousPageData && !previousPageData.has_more) return null
+  const buildUrl = (offset: number, limit: number) => {
     const params = new URLSearchParams()
     if (feedId) params.set('feed_id', String(feedId))
     if (categoryId) params.set('category_id', String(categoryId))
@@ -96,10 +90,13 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
     if (likedOnly) params.set('liked', '1')
     if (readOnly) params.set('read', '1')
     if (noFloor) params.set('no_floor', '1')
-    params.set('limit', String(PAGE_SIZE))
-    params.set('offset', String(pageIndex * PAGE_SIZE))
+    params.set('limit', String(limit))
+    params.set('offset', String(offset))
     return `/api/articles?${params.toString()}`
   }
+  const getPageKey = (pageIndex: number) => buildUrl(pageIndex * PAGE_SIZE, PAGE_SIZE)
+  const getKey = (pageIndex: number, previousPageData: ArticlesResponse | null) =>
+    previousPageData && !previousPageData.has_more ? null : getPageKey(pageIndex)
 
   const { data, error, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite<ArticlesResponse>(
     getKey,
@@ -113,14 +110,45 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
     revalidate: () => mutate(),
   }), [mutate])
 
-  const articles = useMemo(() => data ? data.flatMap(page => page.articles) : [], [data])
+  // SWR also caches each page under its own key, and loads a page again when the two differ.
+  // Write both, or a later change to the list would undo this one.
+  const setPages = (pages: ArticlesResponse[]) => {
+    pages.forEach((page, i) => {
+      if (page !== data?.[i]) void globalMutate(getPageKey(i), page, { revalidate: false })
+    })
+    void mutate(pages, { revalidate: false })
+  }
+
+  // Articles added at the top push the rest into later pages, so a page loaded after that repeats some
+  const articles = useMemo(() => {
+    const byId = new Map<number, ArticleListItem>()
+    for (const page of data ?? []) {
+      for (const a of page.articles) if (!byId.has(a.id)) byId.set(a.id, a)
+    }
+    return [...byId.values()]
+  }, [data])
   const hasMore = data ? data[data.length - 1]?.has_more ?? false : false
   const isEmpty = data?.[0]?.articles.length === 0
   const totalAll = data?.[0]?.total_all
   const allReadEmpty = isEmpty && categoryUnreadOnly && !showReadArticles && totalAll != null && totalAll > 0
+  // Only shown once everything above the floor is loaded
   const hiddenByFloor = data?.[0]?.total_without_floor != null
-    ? data[0].total_without_floor - (data[0].total ?? 0)
+    ? data[0].total_without_floor - articles.length
     : 0
+
+  const listRef = useRef<HTMLElement>(null)
+  const keepScrollPosition = useKeepScrollPosition(listRef, articles)
+  useAddFetchedArticles({
+    enabled: !isCollectionView,
+    listKey: getPageKey(0),
+    buildUrl,
+    pageSize: PAGE_SIZE,
+    pages: data,
+    isValidating,
+    reload: () => mutate(),
+    setPages,
+    onBeforeAdd: keepScrollPosition,
+  })
 
   // ---------------------------------------------------------------------------
   // Keyboard navigation
@@ -192,17 +220,16 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
       if (!article) return
       const next = !article.bookmarked_at
       // Optimistic update on the list's SWR cache
-      void mutate(
-        (pages) => pages?.map(page => ({
+      if (data) {
+        setPages(data.map(page => ({
           ...page,
           articles: page.articles.map(a =>
             String(a.id) === id
               ? { ...a, bookmarked_at: next ? new Date().toISOString() : null }
               : a
           ),
-        })),
-        { revalidate: false },
-      )
+        })))
+      }
       // Also update the by-url cache so an open overlay (article-detail) reflects
       // the change immediately. ArticleDetail keys its SWR off the article URL,
       // which is a separate cache from the list and would otherwise stay stale.
@@ -326,7 +353,6 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
 
   const isAutoMarkEnabled = autoMarkRead === 'on'
   const isTouchDevice = useIsTouchDevice()
-  const listRef = useRef<HTMLElement>(null)
 
   // Create the IntersectionObserver once when auto-mark is enabled.
   // The observer instance is kept stable — new article nodes from infinite
@@ -348,12 +374,11 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
           const el = entry.target as HTMLElement
           const articleId = Number(el.dataset.articleId)
           if (!articleId) continue
-          if (el.dataset.articleUnread !== '1') continue
 
-          const rootTop = entry.rootBounds?.top ?? 0
-          if (entry.boundingClientRect.top < rootTop) {
-            markReadRef.current(articleId)
-          }
+          const isAbove = entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0)
+          if (!isAbove) notYetShownIds.delete(articleId)
+          if (el.dataset.articleUnread !== '1') continue
+          if (isAbove && !notYetShownIds.has(articleId)) markReadRef.current(articleId)
         }
       },
       {
@@ -480,7 +505,7 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
               const result = await startFeedFetch(currentFeed.id)
               const name = currentFeed.name
               if (result.error) toast.error(t('toast.fetchError', { name }))
-              else if (result.totalNew > 0) { toast.success(t('toast.fetchedArticles', { count: String(result.totalNew), name })); void mutate() }
+              else if (result.totalNew > 0) toast.success(t('toast.fetchedArticles', { count: String(result.totalNew), name }))
               else toast(t('toast.noNewArticles', { name }))
             } : undefined}
           />
