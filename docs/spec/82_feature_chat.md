@@ -48,7 +48,7 @@ Tools are centralized in an MCP server, and four backend types share a common to
 | **OpenAI** | Fastify → OpenAI API (MCP tools converted to tool calling) | Supports GPT-5.2 / GPT-4.1 etc. |
 | **Claude Code** | Fastify → `claude -p` subprocess (MCP server connected via stdio) | Tool logs restored from temporary JSONL file |
 
-Backend selection can be switched from the settings UI (stored in DB as `ai.chat_provider`).
+Backend selection can be switched from the settings UI (stored in DB as `chat.provider`).
 
 ### File Structure
 

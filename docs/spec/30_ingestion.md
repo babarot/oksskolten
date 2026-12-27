@@ -409,8 +409,8 @@ flowchart TD
     OK1 --> Fetch["Run fetchSingleFeed<br/>in background"]
     OK2 --> Fetch
     OK3 --> Fetch
-    Fetch --> Done([201 Created])
-    Fail["rss_url = null<br/>rss_bridge_url = null"] --> Done
+    Fetch --> Done([SSE done event])
+    Fail([SSE error event<br/>no feed is created])
 ```
 
 #### Step 1 Details
@@ -469,7 +469,7 @@ sequenceDiagram
 
     Note over S: Verify that URLs in entries<br/>are under the original domain
 
-    S-->>U: 201 Created (rss_bridge_url saved)
+    S-->>U: SSE done event (rss_bridge_url saved)
 
     Note over U,B: Subsequent scheduled Cron (no LLM needed)
 

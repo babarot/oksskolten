@@ -3,7 +3,6 @@ paths:
   - ".tagpr"
   - ".github/workflows/tagpr.yaml"
   - ".github/release.yml"
-  - ".github/label-definitions.yaml"
   - "CHANGELOG.md"
 ---
 
@@ -13,8 +12,8 @@ paths:
 
 1. **tagpr** creates a release PR automatically when changes land on `main`
 2. Version bump is determined by PR labels:
-   - `kind/breaking-change` → major
-   - `kind/feature` or `kind/deprecation` → minor
+   - `tagpr:major` → major
+   - `kind/breaking-change`, `kind/feature` or `kind/deprecation` → minor
    - Everything else → patch
 3. tagpr updates `CHANGELOG.md` and `package.json` version, then creates a git tag on merge
 4. The publish workflow (`.github/workflows/publish.yaml`) builds and pushes the Docker image on tag push
@@ -37,6 +36,7 @@ PR merged → tagpr reads labels → determines version bump → updates CHANGEL
 |------|---------|
 | `.tagpr` | tagpr config: release branch, version file, label-to-version mapping |
 | `.github/release.yml` | GitHub Release notes: label-to-category mapping |
-| `.github/label-definitions.yaml` | Source of truth for all repository labels (synced by label-sync workflow) |
 | `.github/workflows/tagpr.yaml` | tagpr workflow |
 | `.github/workflows/publish.yaml` | Docker image publish on tag |
+
+The labels themselves are defined outside this repository. When a `kind/*` label is added there, add a category for it to `.github/release.yml`, and add it to `majorLabels` or `minorLabels` in `.tagpr` if it should affect the version bump (labels not listed default to patch).

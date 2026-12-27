@@ -57,7 +57,7 @@ graph LR
 
         cloudflared --> app
         app -- "Non-RSS sites<br/>CssSelectorBridge" --> bridge
-        app -- "Bot auth bypass<br/>(403 → JS challenge)" --> flare
+        app -- "Bot auth bypass<br/>(HTTP error or network failure)" --> flare
         app --- sqlite
         app -- "Full-text search" --> meili
     end
