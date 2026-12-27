@@ -2,6 +2,7 @@ export interface ModelDef {
   value: string
   label: string
   pricing: [number, number] // [input $/M tokens, output $/M tokens]
+  thinksByDefault?: true // Claude only: thinks unless the request turns it off, so it needs output room for that
 }
 
 export interface ModelGroup {
@@ -13,17 +14,17 @@ export interface ModelGroup {
 // Haiku 5.5 is priced "from $0.10 / $0.50" per MTok; the base rate is used here.
 export const ANTHROPIC_MODELS: ModelGroup[] = [
   { group: 'Latest', models: [
-    { value: 'claude-haiku-5-5', label: 'Haiku 5.5', pricing: [0.10, 0.50] },
-    { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6', pricing: [2, 10] },
-    { value: 'claude-opus-5-6', label: 'Opus 5.6', pricing: [4, 20] },
-    { value: 'claude-fable-5-2', label: 'Fable 5.2', pricing: [8, 40] },
+    { value: 'claude-haiku-5-5', label: 'Haiku 5.5', pricing: [0.10, 0.50], thinksByDefault: true },
+    { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6', pricing: [2, 10], thinksByDefault: true },
+    { value: 'claude-opus-5-6', label: 'Opus 5.6', pricing: [4, 20], thinksByDefault: true },
+    { value: 'claude-fable-5-2', label: 'Fable 5.2', pricing: [8, 40], thinksByDefault: true },
   ]},
   { group: 'Previous', models: [
-    { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', pricing: [2, 10] },
-    { value: 'claude-opus-5-5', label: 'Opus 5.5', pricing: [4, 20] },
-    { value: 'claude-fable-5-1', label: 'Fable 5.1', pricing: [10, 50] },
-    { value: 'claude-sonnet-5', label: 'Sonnet 5', pricing: [2, 10] },
-    { value: 'claude-opus-5', label: 'Opus 5', pricing: [5, 25] },
+    { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', pricing: [2, 10], thinksByDefault: true },
+    { value: 'claude-opus-5-5', label: 'Opus 5.5', pricing: [4, 20], thinksByDefault: true },
+    { value: 'claude-fable-5-1', label: 'Fable 5.1', pricing: [10, 50], thinksByDefault: true },
+    { value: 'claude-sonnet-5', label: 'Sonnet 5', pricing: [2, 10], thinksByDefault: true },
+    { value: 'claude-opus-5', label: 'Opus 5', pricing: [5, 25], thinksByDefault: true },
   ]},
   { group: 'Legacy', models: [
     { value: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', pricing: [1, 5] },

@@ -180,6 +180,8 @@ Requires SSH key authentication (password prompts break stdio).
 - Collects tool results and loops back
 - SSE events: `text_delta`, `tool_use_start`, `tool_use_end`, `done`, `error`
 - Messages are saved to DB in Anthropic `MessageParam` format
+- `thinking` and `redacted_thinking` blocks are sent back unchanged with the tool results of the same turn, and dropped when the turn ends ([ADR-004](../adr/004-thinking-blocks-stay-within-a-turn.md))
+- A response with no text and no tool call from a model that thinks by default ends the turn with an `error` event, and nothing of the turn is saved
 
 ### Claude Code Adapter
 
@@ -221,7 +223,7 @@ User: "What was that Cloudflare article I read last week?"
 
 See [10_schema.md](./10_schema.md) for the `conversations` / `chat_messages` schema.
 
-The `content` column stores Anthropic API `messages` format as-is in JSON (including text, `tool_use`, and `tool_result`). Messages read from DB can be passed directly to the Anthropic API to resume a conversation.
+The `content` column stores Anthropic API `messages` format as-is in JSON (including text, `tool_use`, and `tool_result`, but no thinking blocks). Messages read from DB can be passed directly to the Anthropic API to resume a conversation.
 
 | Case | `article_id` | `title` |
 |---|---|---|

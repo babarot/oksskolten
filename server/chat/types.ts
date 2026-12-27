@@ -17,7 +17,22 @@ export interface ToolResultBlock {
   is_error?: boolean
 }
 
-export type ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock
+/**
+ * Claude's thinking. It goes back to the API unchanged with the tool results of
+ * the same turn, and is dropped when the turn ends (docs/adr/004).
+ */
+export interface ThinkingBlock {
+  type: 'thinking'
+  thinking: string
+  signature: string
+}
+
+export interface RedactedThinkingBlock {
+  type: 'redacted_thinking'
+  data: string
+}
+
+export type ContentBlock = TextBlock | ToolUseBlock | ToolResultBlock | ThinkingBlock | RedactedThinkingBlock
 
 export interface Message {
   role: 'user' | 'assistant'

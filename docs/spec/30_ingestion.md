@@ -253,6 +253,8 @@ Any of Anthropic / Gemini / OpenAI can be selected from the settings screen. Str
 
 The max output tokens for each task can also be overridden (`summary.max_tokens`, default 2048; `translate.max_tokens`, default 16384). This matters for local LLM backends (vLLM, Ollama) whose context window is smaller than the defaults: a request whose completion cap exceeds the backend's capacity fails outright, so lowering the cap makes summarization and translation usable on such models. Unset values fall back to the defaults.
 
+Claude models that think by default (the 5.x entries in `shared/models.ts`) count their thinking against the same limit as the answer. With the Anthropic provider, requests to them therefore allow 16384 tokens more than the configured value, up to the models' limit of 128000. Thinking is billed as output, so the same setting can cost more on these models than on a 4.x model.
+
 In addition to LLMs, Google Cloud Translation API v2 and DeepL API v2 are also available as translation providers. Google Translate is faster than LLMs (instant response) and offers a free tier of 500K characters per month ($20/1M characters beyond that). DeepL provides high-quality neural machine translation with particularly high accuracy for Japanese-European language pairs. API Free allows up to 500K characters per month for free; API Pro costs EUR 5.49/month + EUR 25/1M characters.
 
 **Summarization (Default: Anthropic Haiku)**
