@@ -19,7 +19,13 @@ interface ToolStatus {
   tool_use_id: string
 }
 
-export function useChat(articleId?: number, context?: 'home') {
+/**
+ * `onAnswerEnd` is called when an answer ends, whether it succeeded or not: by then whatever the tools
+ * saved can be fetched. `tool_use_end` does not tell that, since the Claude Code backend sends it before
+ * the tool has run. The function given when the message was sent is the one called, even if the component
+ * has unmounted or shows another article since.
+ */
+export function useChat(articleId?: number, context?: 'home', onAnswerEnd?: () => void) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [streaming, setStreaming] = useState(false)
@@ -124,8 +130,9 @@ export function useChat(articleId?: number, context?: 'home') {
       setStreaming(false)
       setThinking(false)
       setActiveTool(null)
+      onAnswerEnd?.()
     }
-  }, [conversationId, articleId, context, streaming])
+  }, [conversationId, articleId, context, streaming, onAnswerEnd])
 
   const loadConversation = useCallback(async (id: string) => {
     let data: { messages: Array<{ role: string; content: string }> }
