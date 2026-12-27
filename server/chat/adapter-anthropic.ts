@@ -1,12 +1,13 @@
 import type Anthropic from '@anthropic-ai/sdk'
-import type { ContentBlock } from './types.js'
+import type { ContentBlock, Message } from './types.js'
 import { anthropic } from '../providers/llm/anthropic.js'
+import { resolveMaxOutputTokens, thinksByDefault } from '../providers/llm/anthropic-limits.js'
 import { getSetting } from '../db.js'
 import { toAnthropicTools } from './tools.js'
 import type { ChatTurnParams, RunChatTurnResult } from './adapter.js'
 import { runToolLoop, CHAT_MAX_TOKENS } from './tool-loop.js'
 
-function toAnthropicMessages(messages: import('./types.js').Message[]): Anthropic.MessageParam[] {
+function toAnthropicMessages(messages: Message[]): Anthropic.MessageParam[] {
   return messages.map(msg => ({
     role: msg.role,
     content: msg.content as Anthropic.MessageParam['content'],
@@ -25,10 +26,24 @@ function toNeutralContent(blocks: Anthropic.ContentBlock[]): ContentBlock[] {
         name: block.name,
         input: block.input as Record<string, unknown>,
       })
+    } else if (block.type === 'thinking') {
+      result.push({ type: 'thinking' as const, thinking: block.thinking, signature: block.signature })
+    } else if (block.type === 'redacted_thinking') {
+      result.push({ type: 'redacted_thinking' as const, data: block.data })
     }
-    // Skip unsupported block types (thinking, etc.)
+    // Skip unsupported block types
   }
   return result
+}
+
+function dropThinking(messages: Message[]): Message[] {
+  return messages.map(msg => Array.isArray(msg.content)
+    ? { ...msg, content: msg.content.filter(b => b.type !== 'thinking' && b.type !== 'redacted_thinking') }
+    : msg)
+}
+
+function hasAnswer(content: ContentBlock[]): boolean {
+  return content.some(b => b.type === 'tool_use' || (b.type === 'text' && b.text.trim() !== ''))
 }
 
 export async function runAnthropicTurn(params: ChatTurnParams): Promise<RunChatTurnResult> {
@@ -39,11 +54,11 @@ export async function runAnthropicTurn(params: ChatTurnParams): Promise<RunChatT
   const { system, model } = params
   const tools = toAnthropicTools()
 
-  return runToolLoop(params, async (allMessages, onEvent) => {
+  const result = await runToolLoop(params, async (allMessages, onEvent) => {
     const apiMessages = toAnthropicMessages(allMessages)
     const stream = anthropic.messages.stream({
       model,
-      max_tokens: CHAT_MAX_TOKENS,
+      max_tokens: resolveMaxOutputTokens(model, CHAT_MAX_TOKENS),
       system,
       tools,
       messages: apiMessages,
@@ -60,16 +75,21 @@ export async function runAnthropicTurn(params: ChatTurnParams): Promise<RunChatT
     })
 
     const finalMessage = await stream.finalMessage()
-    const content = toNeutralContent(finalMessage.content)
+    const neutral = toNeutralContent(finalMessage.content)
 
     // Only include tool_use blocks when stop_reason indicates tool execution
-    if (finalMessage.stop_reason !== 'tool_use') {
-      return {
-        content: content.filter(b => b.type !== 'tool_use'),
-        usage: finalMessage.usage,
-      }
+    const content = finalMessage.stop_reason === 'tool_use'
+      ? neutral
+      : neutral.filter(b => b.type !== 'tool_use')
+
+    // Without this, an answer cut off while thinking would be stored as an empty
+    // message, which the API rejects on every later turn of the conversation.
+    if (thinksByDefault(model) && !hasAnswer(content)) {
+      throw new Error(`The model returned no answer (stop_reason: ${finalMessage.stop_reason})`)
     }
 
     return { content, usage: finalMessage.usage }
   })
+
+  return { ...result, allMessages: dropThinking(result.allMessages) }
 }

@@ -205,6 +205,62 @@ describe('anthropicProvider', () => {
       )).rejects.toThrow('Unexpected response type')
     })
   })
+
+  describe('models that think by default', () => {
+    const thinking = { type: 'thinking', thinking: '', signature: 'sig-1' }
+    const redacted = { type: 'redacted_thinking', data: 'enc-1' }
+    const usage = { input_tokens: 7, output_tokens: 9 }
+    const streamOf = (message: unknown) => ({ on: vi.fn(), finalMessage: () => Promise.resolve(message) })
+    const params = (model: string, maxTokens = 2048) => ({
+      model,
+      maxTokens,
+      messages: [{ role: 'user', content: 'Hi' }],
+    })
+
+    beforeEach(() => upsertSettingFresh('api_key.anthropic', 'sk-ant-test'))
+
+    it.each([
+      ['thinking', [thinking]],
+      ['redacted_thinking', [redacted]],
+      ['both', [thinking, redacted]],
+    ])('reads the text after leading blocks: %s', async (_name, leading) => {
+      mockStream.mockReturnValue(streamOf({
+        content: [...leading, { type: 'text', text: 'Answer' }], usage, stop_reason: 'end_turn',
+      }))
+      const expected = { text: 'Answer', inputTokens: 7, outputTokens: 9 }
+      expect(await anthropicProvider.createMessage(params('claude-opus-5-6'))).toEqual(expected)
+      expect(await anthropicProvider.streamMessage(params('claude-opus-5-6'), vi.fn())).toEqual(expected)
+    })
+
+    it('names the stop reason when thinking used up the output', async () => {
+      mockStream.mockReturnValue(streamOf({ content: [thinking], usage, stop_reason: 'max_tokens' }))
+      await expect(anthropicProvider.createMessage(params('claude-opus-5-6')))
+        .rejects.toThrow('Unexpected response type (stop_reason: max_tokens)')
+      await expect(anthropicProvider.streamMessage(params('claude-opus-5-6'), vi.fn()))
+        .rejects.toThrow('Unexpected response type (stop_reason: max_tokens)')
+    })
+
+    it('adds room for thinking, up to the output limit of the models', async () => {
+      mockStream.mockReturnValue(streamOf({ content: [{ type: 'text', text: 'A' }], usage }))
+      await anthropicProvider.createMessage(params('claude-haiku-5-5', 2048))
+      await anthropicProvider.streamMessage(params('claude-haiku-5-5', 16384), vi.fn())
+      await anthropicProvider.streamMessage(params('claude-haiku-5-5', 200000), vi.fn())
+      expect(mockStream.mock.calls.map(c => c[0].max_tokens)).toEqual([18432, 32768, 128000])
+      // The SDK refuses a non-streaming request with a limit this large.
+      expect(mockCreate).not.toHaveBeenCalled()
+    })
+
+    it('leaves the request for a 4.x model as it was', async () => {
+      const message = { content: [{ type: 'text', text: 'A' }], usage }
+      mockCreate.mockResolvedValue(message)
+      mockStream.mockReturnValue(streamOf(message))
+      await anthropicProvider.createMessage(params('claude-sonnet-4-6', 16384))
+      await anthropicProvider.streamMessage(params('claude-sonnet-4-6', 16384), vi.fn())
+      const request = { model: 'claude-sonnet-4-6', max_tokens: 16384, messages: [{ role: 'user', content: 'Hi' }] }
+      expect(mockCreate.mock.calls).toEqual([[request]])
+      expect(mockStream.mock.calls).toEqual([[request]])
+    })
+  })
 })
 
 describe('getAnthropicClient', () => {

@@ -59,6 +59,24 @@ describe('PATCH /api/settings/preferences — provider-model validation', () => 
     expect(res.json()['chat.model']).toBe('claude-haiku-4-5-20251001')
   })
 
+  it.each([
+    'claude-haiku-5-5',
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
+    'claude-fable-5-2',
+  ])('accepts current Claude model %s for the anthropic and claude-code providers', async (model) => {
+    for (const provider of ['anthropic', 'claude-code']) {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/api/settings/preferences',
+        headers: json,
+        payload: { 'summary.provider': provider, 'summary.model': model },
+      })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()['summary.model']).toBe(model)
+    }
+  })
+
   it('accepts valid gemini provider and model', async () => {
     const res = await app.inject({
       method: 'PATCH',
