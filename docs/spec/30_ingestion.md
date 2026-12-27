@@ -206,7 +206,12 @@ fetchFullText(articleUrl, cleanerConfig?)
 │     Extract first 200 characters from Markdown text
 │     Uses markdownToExcerpt(): strips images and link syntax, then truncates
 │
-└─ 8. FlareSolverr automatic retry (quality gate) [Main Thread]
+├─ 8. Authors line from citation_author meta tags
+│     Prepends "Authors: Given Family; ..." when the page has the tags and the
+│     Markdown does not already show most of the authors ahead of the abstract
+│     (names in references or body text do not count). Not part of the excerpt
+│
+└─ 9. FlareSolverr automatic retry (quality gate) [Main Thread]
       If requires_js_challenge was NOT set and the extracted text is
       under MIN_EXTRACTED_LENGTH (200 chars) or classified as garbage:
       ├─ Garbage detection (isGarbageExtraction): bot-block patterns,

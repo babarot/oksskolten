@@ -87,6 +87,40 @@ describe('parseHtml', () => {
     expect(result.fullText.match(/Authors:/g)).toHaveLength(1)
   })
 
+  describe('citation_author fallback and an existing byline', () => {
+    const prose = 'Motion planning for autonomous vehicles needs enough prose to extract. '.repeat(8)
+    const two = ['Halder, Patrick', 'Kiltz, Lothar']
+    const parse = (body: string, citationAuthors: string[]) =>
+      parseHtml({ html: articleHtml(body, { citationAuthors }), articleUrl: 'https://example.com/paper' }).fullText
+
+    it.each([
+      ['a bold label', '<p><strong>Authors:</strong> Patrick Halder, Lothar Kiltz</p>', two],
+      ['no label, with an affiliation', '<p>Patrick Halder and Lothar Kiltz, University of Somewhere, Faculty of Science</p>', two],
+      ['linked names', '<p><a href="/a">Patrick Halder</a>, <a href="/b">Lothar Kiltz</a></p>', two],
+      ['family name first', '<p>Halder, Patrick; Kiltz, Lothar</p>', two],
+      ['initials', '<p>P. Halder and L. Kiltz</p>', two],
+      ['affiliation marks', '<p>Patrick Halder<sup>a,b</sup>, Lothar Kiltz<sup>1</sup></p>', two],
+      ['one author per line', '<ul><li>Patrick Halder</li><li>Lothar Kiltz</li></ul>', two],
+      ['different accents', '<p>Jose Garcia</p>', ['García, José']],
+      ['a CJK name without a space', '<p>山田太郎</p>', ['山田 太郎']],
+      ['all but one of the authors', '<p>Lothar Kiltz, Ada Byron</p>', [...two, 'Byron, Ada']],
+    ])('adds nothing for %s', (_name, byline, authors) => {
+      const text = parse(`${byline}<h2>Abstract</h2><p>${prose}</p>`, authors)
+      expect(text).not.toMatch(/^Authors: /)
+    })
+
+    it.each([
+      ['only in the references', `<h2>Abstract</h2><p>${prose}</p><h2>References</h2><p>Patrick Halder, Lothar Kiltz. An earlier paper. 2020.</p>`],
+      ['in references after an unlabeled opening paragraph', `<p>${prose}</p><p>Patrick Halder, Lothar Kiltz. An earlier paper. 2020.</p>`],
+      ['in the middle of a paragraph', `<p>${prose} This extends the planner of Patrick Halder and Lothar Kiltz.</p>`],
+      ['as a first author with et al.', `<p>Patrick Halder et al.</p><h2>Abstract</h2><p>${prose}</p>`],
+      ['only as family names', `<p>Halder and Kiltz</p><h2>Abstract</h2><p>${prose}</p>`],
+      ['nowhere, but another paper has an author line', `<h2>Abstract</h2><p>${prose}</p><p>Authors: Someone Else</p>`],
+    ])('adds the line when the names appear %s', (_name, body) => {
+      expect(parse(body, two)).toMatch(/^Authors: Patrick Halder; Lothar Kiltz\n\n/)
+    })
+  })
+
   it('flips citation names to display order, leaving ambiguous forms alone', () => {
     expect(citationNameToDisplay('Halder, Patrick')).toBe('Patrick Halder')
     expect(citationNameToDisplay('Yu, Qiao')).toBe('Qiao Yu')

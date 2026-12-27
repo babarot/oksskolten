@@ -6,6 +6,7 @@ import { preClean, postClean } from '../lib/cleaner/index.js'
 import { findBestContentBlock } from '../lib/cleaner/content-scorer.js'
 import type { CleanerConfig } from '../lib/cleaner/selectors.js'
 import { markdownToExcerpt } from './markdown-utils.js'
+import { hasByline } from './citation-authors.js'
 
 const isDev = process.env.NODE_ENV === 'development'
 const logger = pino({
@@ -92,11 +93,10 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
   // mutation, because Readability drops author blocks: on an arXiv abs page
   // `div.authors` is almost entirely <a> elements, so it loses to link-density
   // scoring whenever it falls outside the winning candidate. Used below as a
-  // fallback when the extracted body ended up with no author line at all.
+  // fallback when the extracted body does not show the authors.
   const citationAuthors = Array.from(metaDoc.querySelectorAll('meta[name="citation_author"]'))
     .map(m => m.getAttribute('content')?.trim())
     .filter((v): v is string => !!v)
-    .map(citationNameToDisplay)
 
   // Phase 1: pre-clean (safe element removal before Readability)
   const domForCleaning = new JSDOM(html, { url: articleUrl, virtualConsole: vc })
@@ -174,8 +174,8 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
 
   // "; " rather than ", " so a name that kept its own comma (an unflipped
   // suffix form) can't be mistaken for two authors.
-  if (citationAuthors.length > 0 && !/^\s*Authors:/m.test(fullText)) {
-    fullText = `Authors: ${citationAuthors.join('; ')}\n\n${fullText}`
+  if (citationAuthors.length > 0 && !hasByline(fullText, citationAuthors)) {
+    fullText = `Authors: ${citationAuthors.map(citationNameToDisplay).join('; ')}\n\n${fullText}`
   }
 
   const title = article?.title || ogTitle || htmlTitle
