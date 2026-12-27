@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { parseHtml } from './contentWorker.js'
+import { parseHtml, citationNameToDisplay } from './contentWorker.js'
 import { extractAnchoredContentHtml, isBotBlockPage, stripHeavyTags } from './content.js'
 import { convertHtmlToMarkdown, markdownToExcerpt } from './markdown-utils.js'
 
@@ -23,12 +23,13 @@ vi.mock('../lib/cleaner/content-scorer.js', () => ({
 // Test data
 // ---------------------------------------------------------------------------
 
-function articleHtml(body: string, opts?: { ogImage?: string; title?: string }) {
+function articleHtml(body: string, opts?: { ogImage?: string; title?: string; citationAuthors?: string[] }) {
   return `<!DOCTYPE html>
 <html>
 <head>
   <title>${opts?.title ?? 'Test'}</title>
   ${opts?.ogImage ? `<meta property="og:image" content="${opts.ogImage}"/>` : ''}
+  ${(opts?.citationAuthors ?? []).map(a => `<meta name="citation_author" content="${a}"/>`).join('\n  ')}
 </head>
 <body>
   <article>
@@ -56,6 +57,89 @@ describe('parseHtml', () => {
 
     expect(result.fullText).toContain('test article')
     expect(result.fullText.length).toBeGreaterThan(0)
+  })
+
+  it('prepends citation_author names when the body has no author line', async () => {
+    // Readability drops link-dense author blocks (arXiv abs pages), so the
+    // extracted body can lose every name. Highwire meta tags survive.
+    const html = articleHtml(
+      '<p>Motion planning for autonomous vehicles needs enough prose to extract.</p>',
+      { citationAuthors: ['Halder, Patrick', 'Kiltz, Lothar'] },
+    )
+
+    const result = parseHtml({ html, articleUrl: 'https://arxiv.org/abs/2604.20428v3' })
+
+    expect(result.fullText).toContain('Authors: Patrick Halder; Lothar Kiltz')
+    // Excerpt stays the abstract, not the author list.
+    expect(result.excerpt).not.toContain('Halder')
+  })
+
+  it('does not duplicate authors when the body already has an author line', async () => {
+    const html = articleHtml(
+      '<p>Authors:[Patrick Halder](https://arxiv.org/a/halder)</p>'
+      + '<p>Motion planning for autonomous vehicles needs enough prose to extract.</p>',
+      { citationAuthors: ['Halder, Patrick'] },
+    )
+
+    const result = parseHtml({ html, articleUrl: 'https://arxiv.org/abs/2604.20428v3' })
+
+    expect(result.fullText).not.toContain('Authors: Patrick Halder;')
+    expect(result.fullText.match(/Authors:/g)).toHaveLength(1)
+  })
+
+  describe('citation_author fallback and an existing byline', () => {
+    const prose = 'Motion planning for autonomous vehicles needs enough prose to extract. '.repeat(8)
+    const two = ['Halder, Patrick', 'Kiltz, Lothar']
+    const parse = (body: string, citationAuthors: string[]) =>
+      parseHtml({ html: articleHtml(body, { citationAuthors }), articleUrl: 'https://example.com/paper' }).fullText
+
+    it.each([
+      ['a bold label', '<p><strong>Authors:</strong> Patrick Halder, Lothar Kiltz</p>', two],
+      ['no label, with an affiliation', '<p>Patrick Halder and Lothar Kiltz, University of Somewhere, Faculty of Science</p>', two],
+      ['linked names', '<p><a href="/a">Patrick Halder</a>, <a href="/b">Lothar Kiltz</a></p>', two],
+      ['family name first', '<p>Halder, Patrick; Kiltz, Lothar</p>', two],
+      ['initials', '<p>P. Halder and L. Kiltz</p>', two],
+      ['affiliation marks', '<p>Patrick Halder<sup>a,b</sup>, Lothar Kiltz<sup>1</sup></p>', two],
+      ['one author per line', '<ul><li>Patrick Halder</li><li>Lothar Kiltz</li></ul>', two],
+      ['different accents', '<p>Jose Garcia</p>', ['García, José']],
+      ['a CJK name without a space', '<p>山田太郎</p>', ['山田 太郎']],
+      ['all but one of the authors', '<p>Lothar Kiltz, Ada Byron</p>', [...two, 'Byron, Ada']],
+      ['a title that starts with "Abstract"', '<p>Abstract Meaning Representation Parsing</p><p>Patrick Halder, Lothar Kiltz</p>', two],
+      ['a table of contents before it', '<ul><li>Abstract</li><li>Results</li></ul><p>Patrick Halder, Lothar Kiltz</p>', two],
+      ['a short family name with an affiliation mark', '<p>Wei Ma<sup>a</sup></p>', ['Ma, Wei']],
+      ['initials in the meta tag', '<p>Patrick J. Halder</p>', ['Halder, PJ']],
+      ['initials without periods', '<p>Halder PJ</p>', ['Halder, Patrick J.']],
+    ])('adds nothing for %s', (_name, byline, authors) => {
+      const text = parse(`${byline}<h2>Abstract</h2><p>${prose}</p>`, authors)
+      expect(text).not.toMatch(/^Authors: /)
+    })
+
+    it.each([
+      ['only in the references', `<h2>Abstract</h2><p>${prose}</p><h2>References</h2><p>Patrick Halder, Lothar Kiltz. An earlier paper. 2020.</p>`],
+      ['in references after an unlabeled opening paragraph', `<p>${prose}</p><p>Patrick Halder, Lothar Kiltz. An earlier paper. 2020.</p>`],
+      ['in the middle of a paragraph', `<p>${prose} This extends the planner of Patrick Halder and Lothar Kiltz.</p>`],
+      ['as a first author with et al.', `<p>Patrick Halder et al.</p><h2>Abstract</h2><p>${prose}</p>`],
+      ['only as family names', `<p>Halder and Kiltz</p><h2>Abstract</h2><p>${prose}</p>`],
+      ['nowhere, but another paper has an author line', `<h2>Abstract</h2><p>${prose}</p><p>Authors: Someone Else</p>`],
+    ])('adds the line when the names appear %s', (_name, body) => {
+      expect(parse(body, two)).toMatch(/^Authors: Patrick Halder; Lothar Kiltz\n\n/)
+    })
+  })
+
+  it.each([
+    ['Ma, Wei', '<p>We may be wrong about planning.</p>'],
+    ['An, Bo', '<p>Why this can be an issue</p>'],
+    ['Do, H.', '<p>Volume 8 | <a href="https://doi.org/10.1/x">https://doi.org/10.1/x</a></p>'],
+  ])('does not take ordinary words for the short name %s', (author, body) => {
+    const html = articleHtml(`${body}<h2>Abstract</h2><p>${'Enough prose to extract. '.repeat(10)}</p>`, { citationAuthors: [author] })
+    expect(parseHtml({ html, articleUrl: 'https://example.com/paper' }).fullText).toMatch(/^Authors: /)
+  })
+
+  it('flips citation names to display order, leaving ambiguous forms alone', () => {
+    expect(citationNameToDisplay('Halder, Patrick')).toBe('Patrick Halder')
+    expect(citationNameToDisplay('Yu, Qiao')).toBe('Qiao Yu')
+    expect(citationNameToDisplay('Patrick Halder')).toBe('Patrick Halder')
+    expect(citationNameToDisplay('Halder, Patrick, Jr.')).toBe('Halder, Patrick, Jr.')
   })
 
   it('extracts og:image from meta tag', async () => {

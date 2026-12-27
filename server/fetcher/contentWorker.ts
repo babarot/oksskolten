@@ -6,6 +6,7 @@ import { preClean, postClean } from '../lib/cleaner/index.js'
 import { findBestContentBlock } from '../lib/cleaner/content-scorer.js'
 import type { CleanerConfig } from '../lib/cleaner/selectors.js'
 import { markdownToExcerpt } from './markdown-utils.js'
+import { hasByline } from './citation-authors.js'
 
 const isDev = process.env.NODE_ENV === 'development'
 const logger = pino({
@@ -44,6 +45,20 @@ turndown.addRule('barePreBlock', {
   },
 })
 
+/**
+ * Highwire citation tags carry "Surname, Given", while the page itself and
+ * arXiv's API show names in display order. Flip on a single comma so every
+ * author line in the DB has one shape and names can be matched directly.
+ * Anything else (no comma, or a suffix like "Halder, Patrick, Jr.") is left
+ * alone rather than guessed at.
+ */
+export function citationNameToDisplay(name: string): string {
+  const parts = name.split(',')
+  if (parts.length !== 2) return name.trim()
+  const [family, given] = parts.map(p => p.trim())
+  return family && given ? `${given} ${family}` : name.trim()
+}
+
 export interface ParseHtmlInput {
   html: string
   articleUrl: string
@@ -52,6 +67,8 @@ export interface ParseHtmlInput {
 
 export interface ParseHtmlResult {
   fullText: string
+  /** `fullText` without the added Authors line: what was extracted, for judging whether it is enough. */
+  bodyText: string
   ogImage: string | null
   excerpt: string | null
   title: string | null
@@ -72,6 +89,16 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
     .querySelector('meta[property="og:title"]')
     ?.getAttribute('content')?.trim() || null
   const htmlTitle = metaDoc.querySelector('title')?.textContent?.trim() || null
+
+  // Highwire Press citation tags (arXiv, bioRxiv, ACM, IEEE, Springer, most
+  // journals) in canonical "Surname, Given" form. Read here, before any DOM
+  // mutation, because Readability drops author blocks: on an arXiv abs page
+  // `div.authors` is almost entirely <a> elements, so it loses to link-density
+  // scoring whenever it falls outside the winning candidate. Used below as a
+  // fallback when the extracted body does not show the authors.
+  const citationAuthors = Array.from(metaDoc.querySelectorAll('meta[name="citation_author"]'))
+    .map(m => m.getAttribute('content')?.trim())
+    .filter((v): v is string => !!v)
 
   // Phase 1: pre-clean (safe element removal before Readability)
   const domForCleaning = new JSDOM(html, { url: articleUrl, virtualConsole: vc })
@@ -143,10 +170,19 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
     /\[([^\]]*(?:\n[^\]]*)+)\]\(([^)]+)\)/g,
     (_m, text, url) => `[${text.replace(/\s*\n\s*/g, ' ').trim()}](${url})`,
   )
-  const excerpt = markdownToExcerpt(fullText)
+  // Excerpt is computed from the body alone — the author line below is
+  // metadata, and prepending it would push the abstract out of the preview.
+  const bodyText = fullText
+  const excerpt = markdownToExcerpt(bodyText)
+
+  // "; " rather than ", " so a name that kept its own comma (an unflipped
+  // suffix form) can't be mistaken for two authors.
+  if (citationAuthors.length > 0 && !hasByline(fullText, citationAuthors)) {
+    fullText = `Authors: ${citationAuthors.map(citationNameToDisplay).join('; ')}\n\n${fullText}`
+  }
 
   const title = article?.title || ogTitle || htmlTitle
-  return { fullText, ogImage, excerpt, title }
+  return { fullText, bodyText, ogImage, excerpt, title }
 }
 
 // piscina default export: receives serializable input, returns serializable output
