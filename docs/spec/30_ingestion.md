@@ -56,22 +56,20 @@ Cron runs at 5-minute intervals (`*/5 * * * *`) and processes only feeds whose `
        - Prevents duplicate insertion when the same article is served with different tracking parameters
 3. SELECT each article URL -> add those not in articles to the new article list (max 30 per feed)
 4. Retrieve existing articles eligible for retry:
-   SELECT * FROM articles
-   WHERE last_error IS NOT NULL
-     AND (full_text IS NULL OR summary IS NULL
-          OR (lang != 'ja' AND full_text_ja IS NULL))
+   last_error IS NOT NULL AND full_text IS NULL, with an attempt limit, backoff and a batch limit
+   (see [90_perf_retry_backoff.md](./90_perf_retry_backoff.md))
 5. Process new + retry candidates in parallel with semaphore (max 5 concurrent):
    a. If full_text is NULL -> HTML cleaning + Readability + Turndown for full-text retrieval
       - pre-clean -> Readability -> post-clean -> Markdown conversion (see pipeline details below)
       - Extract OGP image (og_image)
       - Generate 200-character preview (excerpt) — markdown syntax (images, links) stripped to plain text
-   b. If lang is NULL -> Local language detection via CJK character ratio (no API required)
+   b. If lang is NULL -> Local language detection via CJK / Cyrillic character ratio (no API required)
    c. New articles: INSERT INTO articles / Retry: UPDATE articles
    d. New articles: fire-and-forget async similarity detection (see [83_feature_similarity.md](./83_feature_similarity.md))
    e. On successful processing: clear last_error = NULL
 6. Per feed: on fetch success, reset error_count=0, last_error=NULL
 7. Per feed: on fetch failure, error_count++, record in last_error
-8. Feeds with error_count >= 5 are updated to disabled = 1
+8. Feeds with error_count >= 3 back off via next_check_at (1h, up to 4h). They are not disabled
 9. Remaining work continues in the next Cron cycle
 ```
 
@@ -262,11 +260,13 @@ server/lib/cleaner/
 function detectLanguage(fullText: string): string {
   const sample = fullText.slice(0, 1000)
   const jaCount = (sample.match(/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/g) || []).length
-  return jaCount / sample.length > 0.1 ? 'ja' : 'en'
+  if (jaCount / sample.length > 0.1) return 'ja'
+  const cyrCount = (sample.match(/[\u0400-\u04FF]/g) || []).length
+  return cyrCount / sample.length > 0.3 ? 'ru' : 'en'
 }
 ```
 
-If the ratio of CJK characters (hiragana, katakana, kanji) in the first 1000 characters exceeds 10%, the language is `ja`; otherwise `en`. No API calls required, zero cost.
+If the ratio of CJK characters (hiragana, katakana, kanji) in the first 1000 characters exceeds 10%, the language is `ja`. Otherwise, if the ratio of Cyrillic characters exceeds 30%, it is `ru`; if not, `en`. No API calls required, zero cost.
 
 ### AI API Calls (On-Demand)
 
@@ -304,7 +304,7 @@ const TRANSLATE_MODEL = 'claude-sonnet-4-6'
 // - Preserve Markdown formatting
 ```
 
-Results are saved in `articles.full_text_ja`. The entire full_text is passed as-is (not truncated).
+The target language is `translate.target_lang`, or `general.language` when it is not set, or `en` when neither is. Results are saved in `articles.full_text_translated`, and the target language in `articles.translated_lang`. The entire full_text is passed as-is (not truncated).
 
 **Google Translate (Alternative Provider for Translation Only)**
 
@@ -312,7 +312,7 @@ When `translate.provider` is set to `google-translate`, translation uses Google 
 
 - Endpoint: `https://translation.googleapis.com/language/translate/v2`
 - API v2 has a 30K character limit per request, so long articles are split into chunks by paragraph (`\n\n`) delimiter and translated sequentially
-- Markdown protection: Code blocks, links, images, and URLs are replaced with placeholders before translation and restored afterward
+- Markdown protection: each chunk is converted to HTML with marked, translated with `format: 'html'`, and converted back to Markdown with Turndown
 - Monthly character usage is tracked in the `settings` table (`google_translate.usage_month`, `google_translate.usage_chars`)
 - No streaming needed (responses are instant), no model selection
 
@@ -321,16 +321,16 @@ When `translate.provider` is set to `google-translate`, translation uses Google 
 When `translate.provider` is set to `deepl`, translation uses DeepL API v2 instead of an LLM.
 
 - Endpoint: Free plan (`*:fx` key) uses `https://api-free.deepl.com/v2/translate`, Pro uses `https://api.deepl.com/v2/translate`
-- Specifies `tag_handling: 'html'` so DeepL handles HTML/Markdown tag protection (no manual masking like Google Translate)
+- Markdown protection: the same HTML conversion as Google Translate, sent with `tag_handling: 'xml'` and `ignore_tags` for `code`, `pre` and `img`
 - Max 50K characters per request; chunks by paragraph delimiter when exceeded
 - Monthly character usage is tracked in the `settings` table (`deepl.usage_month`, `deepl.usage_chars`)
 - No streaming needed (responses are instant), no model selection
 
 Processing flow:
-1. User opens an article and selects the "Summary" tab -> invokes summarization via `POST /api/articles/:id/summarize`
-2. User selects the "Japanese" tab -> invokes translation via `POST /api/articles/:id/translate`
-3. Japanese articles only get summarized, no translation call (minimal cost)
-4. Results are cached in the DB; no API calls from the second access onward
+1. User opens an article and clicks "Summarize" -> invokes summarization via `POST /api/articles/:id/summarize`
+2. User clicks "Translate" -> invokes translation via `POST /api/articles/:id/translate`
+3. Articles already in the target language have no "Translate" button, and the endpoint returns `400` for them
+4. Results are cached in the DB; no API calls from the second access onward. A translation is made again when the target language has changed since
 
 ### published_at Normalization
 
@@ -392,8 +392,11 @@ flowchart TD
         S1c --> S1d{"XML/Atom<br/>response?"}
     end
 
-    S1b -- Yes --> OK1["Save as rss_url"]
-    S1d -- Yes --> OK1
+    S1b -- Yes --> Choice["SSE choice_needed event<br/>stream ends, no feed is created yet"]
+    S1d -- Yes --> Choice
+    Choice --> Scope{"User's choice<br/>(second POST /api/feeds)"}
+    Scope -- "Whole site<br/>discovered_rss_url" --> OK1["Save as rss_url"]
+    Scope -- "This page only<br/>force_page_selector" --> S3
     S1d -- No --> S2
 
     subgraph Step2 [Step 2: RSS Bridge findfeed]
@@ -429,8 +432,9 @@ flowchart TD
 
 1. Fetch the blog URL and look for `<link rel="alternate" type="application/rss+xml">` or `<link rel="alternate" type="application/atom+xml">`. Also retrieve `<title>`
 2. If not found, try candidate paths sequentially with HEAD requests: `/feed`, `/feed.xml`, `/rss`, `/rss.xml`, `/atom.xml`, `/index.xml`. If HEAD fails (405, etc.), fall back to GET (5-second timeout)
-3. If Content-Type is XML/Atom, save as `rss_url`
+3. If Content-Type is XML/Atom, the candidate is the RSS URL
 4. If an RSS URL is found, fetch the feed itself to retrieve the feed title
+5. Send the RSS URL and the title in a `choice_needed` event and end the stream. The feed is created by a second request, after the user has chosen (see [CssSelectorBridge Auto-Inference](#cssselectorbridge-auto-inference-step-3-details))
 
 #### Step 2 Details (RSS Bridge findfeed)
 
@@ -527,7 +531,7 @@ The LLM is instructed to:
 | Feed | Rate limit (429/503) | Set `next_check_at` per `Retry-After` header (default 1 hour). `error_count` is not incremented |
 | Feed | Fetch success | Reset `error_count = 0`, `last_error = NULL`. Update `etag` / `last_modified` / `last_content_hash`. Set `next_check_at` / `check_interval` with adaptive interval |
 | Article | Full-text retrieval failure (fetch failure / Readability extraction failure) | `full_text = NULL`, record in `last_error`. Retry in next Cron cycle |
-| Article | Claude API failure (summarization / translation) | `summary = NULL` or `full_text_ja = NULL`, record in `last_error`. Retry when user requests again |
+| Article | AI provider failure (summarization / translation) | Return the error to the client and save nothing (`last_error` is not set). Retry when user requests again |
 
 SQLite writes use independent INSERTs per article (minimizing the blast radius of failures).
 

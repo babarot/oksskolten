@@ -107,7 +107,7 @@ CREATE TABLE feeds (
   category_id     INTEGER REFERENCES categories(id) ON DELETE SET NULL,
   last_error      TEXT,                               -- Last fetch error
   error_count     INTEGER NOT NULL DEFAULT 0,         -- Consecutive error count
-  disabled              INTEGER NOT NULL DEFAULT 0,   -- 1=auto-disabled (5 consecutive failures)
+  disabled              INTEGER NOT NULL DEFAULT 0,   -- 1=not fetched. Never set automatically on fetch errors
   requires_js_challenge INTEGER NOT NULL DEFAULT 0,   -- 1=site requires bot verification (JS challenge) bypass
   etag                  TEXT,                         -- Previous response ETag (for conditional requests)
   last_modified         TEXT,                         -- Previous response Last-Modified (for conditional requests)
@@ -125,21 +125,24 @@ CREATE TABLE articles (
   title           TEXT NOT NULL,
   url             TEXT NOT NULL UNIQUE,
   published_at    TEXT,                               -- Normalized to ISO 8601
-  lang            TEXT,                               -- "en" / "ja" etc.
+  lang            TEXT,                               -- Detected language: "ja" / "ru" / "en"
   full_text       TEXT,                               -- Original Markdown from Readability
-  full_text_ja    TEXT,                               -- Japanese translation of English articles
-  summary         TEXT,                               -- Japanese summary
+  full_text_translated TEXT,                          -- Translation of full_text
+  translated_lang TEXT,                               -- Language of full_text_translated
+  summary         TEXT,                               -- Summary in the UI language (general.language)
   excerpt         TEXT,                               -- 200-char preview (auto-generated from full_text)
   og_image        TEXT,                               -- OGP image URL
   last_error      TEXT,                               -- Fetch / Claude API error
   retry_count     INTEGER NOT NULL DEFAULT 0,         -- full_text fetch retry count (for exponential backoff)
   last_retry_at   TEXT,                               -- Last retry timestamp (ISO 8601)
+  last_refresh_attempt_at TEXT,                       -- Last attempt to replace a too-short full_text with the RSS content (at most once a day)
   fetched_at      TEXT NOT NULL DEFAULT (datetime('now')),
   seen_at         TEXT,                               -- Awareness timestamp (scroll-past or article open, first time only)
   read_at         TEXT,                               -- Actual read timestamp (overwritten each time the article is opened)
   bookmarked_at   TEXT,                               -- Bookmark timestamp
   liked_at        TEXT,                               -- Like timestamp
   images_archived_at TEXT,                            -- Image archive completion timestamp
+  purged_at       TEXT,                               -- Soft-delete timestamp set by the retention policy
   score           REAL NOT NULL DEFAULT 0,             -- Engagement × time-decay score (periodic Cron update + immediate update on action)
   category_id     INTEGER REFERENCES categories(id) ON DELETE SET NULL, -- Denormalized feed category (for fast category-based sorting)
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
@@ -257,7 +260,7 @@ score = engagement × decay
 
 engagement = (liked_at ? 10 : 0)
            + (bookmarked_at ? 5 : 0)
-           + (full_text_ja ? 3 : 0)    -- translated
+           + (full_text_translated ? 3 : 0)    -- translated
            + (read_at ? 2 : 0)
 
 decay = 1.0 / (1.0 + days_since_activity × 0.05)

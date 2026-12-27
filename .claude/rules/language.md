@@ -16,7 +16,7 @@ paths:
 
 These files may contain Japanese or other non-English text by nature. Do not hardcode non-English text in source files outside this list.
 
-- `src/lib/i18n.ts` — UI i18n dictionary (`ja` / `en` translation pairs)
+- `src/lib/i18n.ts` — UI i18n dictionary (`ja` / `en` / `zh` translations)
 - `src/lib/demo/i18n.ts` — Demo mode i18n dictionary
 - `server/lib/cleaner/boilerplate-text.ts` — Multilingual boilerplate patterns for scraping
 - `src/data/articleFonts.ts` — Font sample text and CSS font names

@@ -396,20 +396,21 @@ The floor is **not applied** in:
 
 **GET /api/articles/search** — Article search (Meilisearch full-text search)
 
-- `q`: Required. Full-text search via Meilisearch (with typo tolerance and relevance ranking). Search targets are `title`, `full_text`, `full_text_ja`
+- `q`: Required. Full-text search via Meilisearch (with typo tolerance and relevance ranking). Search targets are `title`, `full_text`, `full_text_translated`
 - `feed_id`: Optional. Filter by feed ID (Meilisearch filter)
 - `category_id`: Optional. Filter by category ID (Meilisearch filter)
 - `since`: Optional. Start datetime ISO 8601 (Meilisearch filter)
 - `until`: Optional. End datetime ISO 8601 (Meilisearch filter)
-- `unread`: Optional. `1` for unread only, `0` for read only (SQLite post-filter)
-- `liked`: Optional. `1` for liked only (SQLite post-filter)
-- `bookmarked`: Optional. `1` for bookmarked only (SQLite post-filter)
+- `unread`: Optional. `1` for unread only, `0` for read only (Meilisearch filter)
+- `liked`: Optional. `1` for liked only (Meilisearch filter)
+- `bookmarked`: Optional. `1` for bookmarked only (Meilisearch filter)
 - `limit`: Optional (default 20, max 50)
+- `offset`: Optional (default 0)
 - Returns `503` when the search index is not yet built
 
 ```json
 // Response: 200
-{ "articles": [{ "id": 1, "title": "...", "url": "...", "feed_name": "...", "published_at": "..." }, ...] }
+{ "articles": [{ "id": 1, "title": "...", "url": "...", "feed_name": "...", "published_at": "..." }, ...], "has_more": true }
 ```
 
 
@@ -428,7 +429,8 @@ The floor is **not applied** in:
   "summary": "Markdown features designed for AI agents...",
   "og_image": "https://blog.cloudflare.com/content/images/...",
   "full_text": "# Markdown for Agents\n\n...",
-  "full_text_ja": "# Markdown for Agents (translated)\n\n...",
+  "full_text_translated": "# Markdown for Agents (translated)\n\n...",
+  "translated_lang": "ja",
   "seen_at": null,
   "read_at": null,
   "bookmarked_at": null,
@@ -537,14 +539,18 @@ Query parameter `stream=1` for SSE streaming response:
 ```
 data: {"type":"delta","text":"Markdown features"}
 data: {"type":"delta","text":" designed for AI agents..."}
-data: {"type":"done","summary":"...", "usage":{"input_tokens":1234,"output_tokens":456}}
+data: {"type":"done","usage":{"input_tokens":1234,"output_tokens":456,"billing_mode":"anthropic","model":"claude-haiku-4-5-20251001"}}
 ```
+
+The `done` event does not repeat the text; it is the concatenation of the `delta` events. If the generation fails after the stream has started, an `error` event is sent instead: `{"type":"error","error":"SUMMARIZATION_FAILED"}`.
+
+A cached summary is returned as JSON, also with `stream=1`: `{ "text": "...", "cached": true }`.
 
 Batch response (without `stream` parameter):
 
 ```json
 // Response: 200
-{ "text": "Markdown features designed for AI agents...", "usage": { "input_tokens": 1234, "output_tokens": 456 } }
+{ "text": "Markdown features designed for AI agents...", "usage": { "input_tokens": 1234, "output_tokens": 456, "billing_mode": "anthropic", "model": "claude-haiku-4-5-20251001" } }
 ```
 
 
@@ -554,7 +560,7 @@ Translates the article into the target language: the `translate.target_lang` set
 
 Returns `400` if `full_text` is NULL. Returns `400` if the article is already in the target language.
 
-Query parameter `stream=1` for SSE streaming response (same format as summarize).
+Query parameter `stream=1` for SSE streaming response (same format as summarize, with `TRANSLATION_FAILED` as the error). With Google Translate and DeepL, the whole translation arrives in one `delta` event, and `usage` also has `monthly_chars`.
 
 
 **POST /api/articles/from-url** — Clip and save an article from URL
@@ -643,7 +649,7 @@ Response headers:
 | `url` | Yes | Blog top URL |
 | `name` | No | Display name (auto-uses RSS feed title or hostname if omitted) |
 | `category_id` | No | Category ID |
-| `discovered_rss_url` | No | HTTPS URL of a previously discovered RSS feed. When set, skip discovery and use this URL directly (Phase 2: user chose "whole site"). |
+| `discovered_rss_url` | No | HTTP or HTTPS URL of a previously discovered RSS feed. When set, skip discovery and use this URL directly (Phase 2: user chose "whole site"). |
 | `discovered_rss_title` | No | Title of the discovered RSS feed. Used for auto-naming when `name` is omitted. |
 | `force_page_selector` | No | If `true`, skip Steps 1–2 and go straight to LLM CSS selector inference (Phase 2: user chose "this page only"). Mutually exclusive with `discovered_rss_url`. |
 
@@ -651,7 +657,7 @@ Processing flow:
 1. Check `url` for duplicates → `409 { "error": "Feed URL already exists" }` on duplicate
 2. If `discovered_rss_url` or `force_page_selector` is set, skip the steps described in the table above
 3. Otherwise, resolve the RSS URL through a 3-step fallback chain:
-   - **Step 1: RSS auto-discovery** — Fetch the URL; if Content-Type is `xml`/`atom`/`rss`, adopt it directly as a feed. Otherwise, parse as HTML and look for `<link rel="alternate">` → try candidate paths (`/feed`, `/feed.xml`, `/rss`, `/rss.xml`, `/atom.xml`, `/index.xml`) → save to `rss_url` if found
+   - **Step 1: RSS auto-discovery** — Fetch the URL; if Content-Type is `xml`/`atom`/`rss`, adopt it directly as a feed. Otherwise, parse as HTML and look for `<link rel="alternate">` → try candidate paths (`/feed`, `/feed.xml`, `/rss`, `/rss.xml`, `/atom.xml`, `/index.xml`) → if found, send a `choice_needed` event and end the stream (see "Two-phase choice flow" below)
      - **Bot auth fallback**: If the normal fetch of the page returns a non-2xx status or fails at the network level (DNS, timeout, etc.), retry via FlareSolverr. If FlareSolverr returned the page and this same request creates the feed (Step 2 or 3 found a URL), the feed is saved with `requires_js_challenge = 1`, and its article full-text fetching also goes through FlareSolverr
      - **Refused URL**: If the URL is private/loopback, or redirects to one, and `ALLOW_PRIVATE_URLS` is not set, stop here with an `error` event (`Blocked URL: ...`). The same applies to `POST /api/feeds/:id/re-detect`, which then keeps the feed's saved URLs
    - **Step 2: RSS Bridge findfeed** — If `RSS_BRIDGE_URL` is set, query with `?action=findfeed` → check the returned feeds → save the first one whose articles are on the site's domain to `rss_bridge_url`. When none is, or RSS Bridge cannot be reached, go on to Step 3 (see "RSS Bridge findfeed" in [Ingestion](./30_ingestion.md))
@@ -664,15 +670,16 @@ The response is `text/event-stream` (SSE), notifying progress for each step in r
 ```
 data: {"type":"step","step":"rss-discovery","status":"running"}
 data: {"type":"step","step":"flaresolverr","status":"running"}       // Only appears when FlareSolverr returned the page
-data: {"type":"step","step":"flaresolverr","status":"done","found":true}
-data: {"type":"step","step":"rss-discovery","status":"done","found":true}
-data: {"type":"step","step":"rss-bridge","status":"skipped"}
+data: {"type":"step","step":"flaresolverr","status":"done","found":false}
+data: {"type":"step","step":"rss-discovery","status":"done","found":false}
+data: {"type":"step","step":"rss-bridge","status":"running"}
+data: {"type":"step","step":"rss-bridge","status":"done","found":true}
 data: {"type":"step","step":"css-selector","status":"skipped"}
-data: {"type":"done","feed":{"id":1,"name":"...","rss_url":"...","rss_bridge_url":null}}
+data: {"type":"done","feed":{"id":1,"name":"...","rss_url":null,"rss_bridge_url":"..."}}
 ```
 
 Step names: `rss-discovery`, `flaresolverr` (conditional), `rss-bridge`, `css-selector`
-Statuses: `pending`, `running`, `done`, `skipped`
+Statuses: `running`, `done` (with `found`), `skipped`
 The `flaresolverr` step is a child step of RSS discovery and is displayed hierarchically in the UI. It does not appear when the normal fetch of the page succeeds.
 
 **Two-phase choice flow**: When Step 1 finds an RSS feed, the server sends a `choice_needed` event and ends the SSE stream without creating a feed:
@@ -846,7 +853,7 @@ If `account_name` is not set, the auth email address is saved as the initial val
 { "account_name": "My Name", "avatar_seed": "xyz", "language": "ja" }
 ```
 
-`language` must be `"ja"` or `"en"`.
+`language` must be `"ja"`, `"en"` or `"zh"`.
 
 **GET /api/settings/preferences** — Get display preferences
 
@@ -968,6 +975,7 @@ If `apiKey` is an empty string or omitted, the key is deleted.
   "headersConfigured": false,
   "fieldName": "image",
   "respPath": "",
+  "healthcheckUrl": "",
   "images.storage_path": null,
   "images.max_size_mb": null
 }
@@ -985,15 +993,18 @@ If `apiKey` is an empty string or omitted, the key is deleted.
   "url": "https://upload.example.com/api",
   "headers": "{\"Authorization\":\"Bearer token\"}",
   "fieldName": "file",
-  "respPath": "data.url"
+  "respPath": "data.url",
+  "healthcheckUrl": "https://upload.example.com/health"
 }
 ```
+
+The response has the same format as `GET /api/settings/image-storage`.
 
 | Field | Validation |
 |---|---|
 | `images.max_size_mb` | Number between 1 and 100. Empty string to delete |
 | `mode` | `"local"` / `"remote"` |
-| `url` | SSRF check (`assertSafeUrl`). Empty string to delete |
+| `url`, `healthcheckUrl` | SSRF check (`assertSafeUrl`). Empty string to delete |
 | `headers` | Valid JSON object (arrays and non-JSON are rejected). Empty string to delete |
 
 Settings table keys:
@@ -1008,6 +1019,7 @@ Settings table keys:
 | `images.upload_headers` | HTTP headers for remote upload (JSON string) |
 | `images.upload_field` | Form field name (default: `'image'`) |
 | `images.upload_resp_path` | Dot path to extract URL from response (e.g., `'data.url'`) |
+| `images.healthcheck_url` | URL for the remote storage connectivity check |
 
 
 **POST /api/settings/image-storage/test** — Test remote upload
@@ -1031,13 +1043,14 @@ Sends a GET request to the URL configured in `images.healthcheck_url` to verify 
 
 ```json
 // Response: 200
-{ "ok": true, "status": 200 }
+{ "success": true, "status": 200 }
 ```
 
 | Status | Condition |
 |---|---|
 | 200 | Connectivity check succeeded |
-| 400 | `images.healthcheck_url` not set / SSRF blocked / connectivity failure |
+| 400 | `images.healthcheck_url` not set / SSRF blocked |
+| 502 | The URL answered with a non-2xx status / connectivity failure |
 
 
 #### Similar Articles Endpoint

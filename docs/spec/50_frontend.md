@@ -105,7 +105,7 @@ Displays update frequency and activity level for feeds.
 **Sidebar (Inactive indicator)**
 - When `showFeedActivity === 'on'` and the feed is inactive, an `inactive` label is shown next to the feed name
 - Inactive criteria: `latest_published_at` is more than 90 days ago, or the feed has articles but `latest_published_at` is null
-- This is a separate concept from `disabled` (automatic deactivation due to fetch errors)
+- This is a separate concept from `disabled` (the feed is not fetched)
 - Display controlled by setting `reading.show_feed_activity` (on/off, default: on)
 
 **Metrics bar (below article list header)**
