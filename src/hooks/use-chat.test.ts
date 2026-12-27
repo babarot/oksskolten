@@ -59,6 +59,38 @@ describe('useChat', () => {
     })
   })
 
+  it('calls onAnswerEnd once when the answer ends, not when a tool ends', async () => {
+    const onAnswerEnd = vi.fn()
+    const { result } = renderHook(() => useChat(42, undefined, onAnswerEnd))
+
+    await act(async () => {
+      void result.current.sendMessage('translate this')
+      await Promise.resolve()
+    })
+    await act(async () => {
+      // The Claude Code backend sends this before the tool has run
+      capturedOnEvent!({ type: 'tool_use_end', name: 'translate_article', tool_use_id: 't1' })
+    })
+    expect(onAnswerEnd).not.toHaveBeenCalled()
+
+    await act(async () => { streamResolve!() })
+    expect(onAnswerEnd).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls onAnswerEnd when the answer fails, since a tool may have saved its result before that', async () => {
+    const onAnswerEnd = vi.fn()
+    const { result } = renderHook(() => useChat(42, undefined, onAnswerEnd))
+
+    await act(async () => {
+      void result.current.sendMessage('translate this')
+      await Promise.resolve()
+    })
+    await act(async () => { streamReject!(new Error('network')) })
+
+    expect(result.current.error).toBe('network')
+    expect(onAnswerEnd).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores empty messages', async () => {
     const { result } = renderHook(() => useChat())
     await act(async () => {

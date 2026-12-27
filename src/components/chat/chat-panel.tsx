@@ -40,6 +40,8 @@ interface ChatPanelProps {
   context?: 'home'
   onConversationCreated?: (id: string) => void
   onClose?: () => void
+  /** Called when an answer ends. Not used with `chatState`. */
+  onAnswerEnd?: () => void
 }
 
 interface Conversation {
@@ -51,11 +53,11 @@ interface Conversation {
   article_og_image?: string | null
 }
 
-export function ChatPanel({ variant, chatState: externalChatState, articleId, conversationId: initialConversationId, context, onConversationCreated, onClose }: ChatPanelProps) {
+export function ChatPanel({ variant, chatState: externalChatState, articleId, conversationId: initialConversationId, context, onConversationCreated, onClose, onAnswerEnd }: ChatPanelProps) {
   const { t } = useI18n()
 
   // Use external chat state if provided, otherwise create internal one
-  const internalChatState = useChat(articleId, context)
+  const internalChatState = useChat(articleId, context, onAnswerEnd)
   const chat = externalChatState ?? internalChatState
 
   const {

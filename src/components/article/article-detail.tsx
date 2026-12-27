@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import useSWR from 'swr'
 import { renderMarkdown } from '../../lib/markdown'
@@ -62,6 +62,13 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
     toggleBookmark, toggleLike, handleArchiveImages, handleDelete,
   } = useArticleActions(article, articleKey)
   const chat = useChatInline(article?.id ?? 0)
+
+  // The chat can translate or summarize the article, so fetch it again after each answer.
+  // Not a revalidation: when that fails, SWR sets `error` and the article being read would go away.
+  const refreshArticle = useCallback(() => {
+    globalMutate(articleKey, fetcher(articleKey), { revalidate: false })
+      .catch((err) => console.warn('Failed to refresh article:', err))
+  }, [articleKey, globalMutate])
 
   // Sync translation/summary back into SWR cache so it persists across navigations
   useEffect(() => {
@@ -223,7 +230,7 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
 
       {/* Inline Chat Panel */}
       {chatPosition === 'inline' && chat.open && (
-        <ChatInlinePanel articleId={article.id} onClose={chat.close} />
+        <ChatInlinePanel articleId={article.id} onClose={chat.close} onAnswerEnd={refreshArticle} />
       )}
 
       {/* Summary */}
@@ -281,7 +288,7 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
       />
       <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />
     </article>
-    {chatPosition === 'fab' && article && <ChatFab key={article.id} articleId={article.id} />}
+    {chatPosition === 'fab' && article && <ChatFab key={article.id} articleId={article.id} onAnswerEnd={refreshArticle} />}
     {deleteConfirmOpen && (
       <ConfirmDialog
         title={t('article.delete')}

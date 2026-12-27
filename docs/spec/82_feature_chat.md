@@ -312,6 +312,7 @@ interface ChatPanelProps {
   articleId?: number
   conversationId?: string
   onConversationCreated?: (id: string) => void
+  onAnswerEnd?: () => void
 }
 ```
 
@@ -345,6 +346,13 @@ The `ChatFab` component displays a floating button at the bottom-right of the ar
 #### In-Article Chat
 
 `ChatFab` is placed in the `ArticleDetail` component. When an article has an existing conversation, the chat panel opens automatically. The system prompt includes the article title and summary before being sent to the LLM.
+
+The open article is fetched again each time an answer ends, also when the answer failed, so that what the tools saved shows without a reload. This works for both chat positions (`fab` and `inline`):
+
+- A translation is offered through the language banner; the text being read stays the original.
+- A summary is shown in the summary section.
+
+The end of the answer is used rather than `tool_use_end`, which the Claude Code backend sends before the tool has run. If fetching fails, the article stays as it was.
 
 #### Settings Page
 

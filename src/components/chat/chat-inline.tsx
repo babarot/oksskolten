@@ -39,10 +39,10 @@ export function ChatInlineTrigger({ active, onToggle }: { active: boolean; onTog
   )
 }
 
-export function ChatInlinePanel({ articleId, onClose }: { articleId: number; onClose: () => void }) {
+export function ChatInlinePanel({ articleId, onClose, onAnswerEnd }: { articleId: number; onClose: () => void; onAnswerEnd?: () => void }) {
   return (
     <div className="mt-2 mb-6">
-      <ChatPanel variant="inline" articleId={articleId} onClose={onClose} />
+      <ChatPanel variant="inline" articleId={articleId} onClose={onClose} onAnswerEnd={onAnswerEnd} />
     </div>
   )
 }
