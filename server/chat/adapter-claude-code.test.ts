@@ -50,6 +50,11 @@ describe('runClaudeCodeTurn (Claude Code)', () => {
     expect(args).toContain('--verbose')
     expect(args).toContain('--output-format')
     expect(args).toContain('stream-json')
+    // Removed from the CLI: passing it makes `claude` exit with "unknown option".
+    expect(args).not.toContain('--mcp-debug')
+    // Only the reader's own MCP tools: no built-in tools, no MCP servers from the logged-in account.
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+    expect(args).toContain('--strict-mcp-config')
 
     const configIndex = args.indexOf('--mcp-config')
     expect(configIndex).toBeGreaterThan(-1)
