@@ -74,7 +74,11 @@ function spawnClaudeCode(
         return
       }
       if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
-        appendText(event.delta.text ?? '')
+        const delta = event.delta.text ?? ''
+        appendText(delta)
+        // The CLI repeats each streamed block in an assistant event. Count the
+        // delta as seen, so that only text not streamed yet is added there.
+        lastAssistantText += delta
         return
       }
       if (event?.type === 'message_delta' && event.usage) {

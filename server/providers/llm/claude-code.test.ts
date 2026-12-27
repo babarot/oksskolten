@@ -37,6 +37,17 @@ function pushLine(proc: ReturnType<typeof createMockProcess>, obj: unknown) {
   proc.stdout.emit('data', Buffer.from(JSON.stringify(obj) + '\n'))
 }
 
+/** One text block as the CLI prints it: the deltas, then an assistant event with the whole block. */
+function pushStreamedText(proc: ReturnType<typeof createMockProcess>, ...deltas: string[]) {
+  for (const text of deltas) {
+    pushLine(proc, {
+      type: 'stream_event',
+      event: { type: 'content_block_delta', delta: { type: 'text_delta', text } },
+    })
+  }
+  pushLine(proc, { type: 'assistant', message: { content: [{ type: 'text', text: deltas.join('') }] } })
+}
+
 function pushRaw(proc: ReturnType<typeof createMockProcess>, text: string) {
   proc.stdout.emit('data', Buffer.from(text))
 }
@@ -162,6 +173,59 @@ describe('claudeCodeProvider.createMessage', () => {
     expect(result.text).toBe('Hello world')
   })
 
+  it('does not repeat streamed text when the full assistant message and result follow', async () => {
+    const proc = createMockProcess()
+    mockSpawn.mockReturnValue(proc)
+
+    const promise = claudeCodeProvider.createMessage(defaultParams)
+    pushStreamedText(proc, 'Hello', ' world')
+    pushLine(proc, { type: 'result', result: 'Hello world' })
+    closeProc(proc, 0)
+
+    const result = await promise
+    expect(result.text).toBe('Hello world')
+  })
+
+  it('does not repeat streamed text when the reply has several text blocks', async () => {
+    const proc = createMockProcess()
+    mockSpawn.mockReturnValue(proc)
+
+    const promise = claudeCodeProvider.createMessage(defaultParams)
+    pushStreamedText(proc, 'First.')
+    pushStreamedText(proc, ' Second.')
+    pushStreamedText(proc, ' Third.')
+    closeProc(proc, 0)
+
+    const result = await promise
+    expect(result.text).toBe('First. Second. Third.')
+  })
+
+  it('completes partially streamed text from the assistant message', async () => {
+    const proc = createMockProcess()
+    mockSpawn.mockReturnValue(proc)
+
+    const promise = claudeCodeProvider.createMessage(defaultParams)
+    pushLine(proc, { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hello' } })
+    pushLine(proc, { type: 'assistant', message: { content: [{ type: 'text', text: 'Hello world' }] } })
+    closeProc(proc, 0)
+
+    const result = await promise
+    expect(result.text).toBe('Hello world')
+  })
+
+  it('returns the text once when only assistant and result events arrive', async () => {
+    const proc = createMockProcess()
+    mockSpawn.mockReturnValue(proc)
+
+    const promise = claudeCodeProvider.createMessage(defaultParams)
+    pushLine(proc, { type: 'assistant', message: { content: [{ type: 'text', text: 'Hello' }] } })
+    pushLine(proc, { type: 'result', result: 'Hello' })
+    closeProc(proc, 0)
+
+    const result = await promise
+    expect(result.text).toBe('Hello')
+  })
+
   it('handles stream_event wrapper', async () => {
     const proc = createMockProcess()
     mockSpawn.mockReturnValue(proc)
@@ -270,6 +334,21 @@ describe('claudeCodeProvider.streamMessage', () => {
     await promise
     expect(onText).toHaveBeenCalledWith('chunk1')
     expect(onText).toHaveBeenCalledWith('chunk2')
+  })
+
+  it('does not send streamed text again when the full assistant message follows', async () => {
+    const proc = createMockProcess()
+    mockSpawn.mockReturnValue(proc)
+
+    const onText = vi.fn()
+    const promise = claudeCodeProvider.streamMessage(defaultParams, onText)
+
+    pushStreamedText(proc, 'chunk1', 'chunk2')
+    pushLine(proc, { type: 'result', result: 'chunk1chunk2' })
+    closeProc(proc, 0)
+
+    await promise
+    expect(onText.mock.calls).toEqual([['chunk1'], ['chunk2']])
   })
 })
 
