@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Outlet } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -6,9 +6,10 @@ import { LocaleContext } from '../../lib/i18n'
 import { TooltipProvider } from '../ui/tooltip'
 import { KeyboardNavigationProvider } from '../../contexts/keyboard-navigation-context'
 
-const { mockApiPatch, mockApiPost, mockTrackRead, mockQueueSeenIds } = vi.hoisted(() => ({
+const { mockApiPatch, mockApiPost, mockStreamPost, mockTrackRead, mockQueueSeenIds } = vi.hoisted(() => ({
   mockApiPatch: vi.fn(),
   mockApiPost: vi.fn(() => Promise.resolve()),
+  mockStreamPost: vi.fn(),
   mockTrackRead: vi.fn(),
   mockQueueSeenIds: vi.fn((_ids: number[]) => Promise.resolve()),
 }))
@@ -19,6 +20,7 @@ vi.mock('../../lib/fetcher', async () => {
     ...actual,
     apiPatch: mockApiPatch,
     apiPost: mockApiPost,
+    streamPost: mockStreamPost,
   }
 })
 
@@ -100,10 +102,10 @@ const mockSettings = {
   save: vi.fn(),
 }
 
-function OutletWrapper() {
+function OutletWrapper({ translateTargetLang = null }: { translateTargetLang?: string | null }) {
   return (
     <KeyboardNavigationProvider>
-      <Outlet context={{ settings: mockSettings, sidebarOpen: false, setSidebarOpen: vi.fn() }} />
+      <Outlet context={{ settings: { ...mockSettings, translateTargetLang }, sidebarOpen: false, setSidebarOpen: vi.fn() }} />
     </KeyboardNavigationProvider>
   )
 }
@@ -374,5 +376,81 @@ describe('ArticleDetail stale translation filtering', () => {
     expect(mockUseTranslate).toHaveBeenCalled()
     const firstArg = mockUseTranslate.mock.calls[0]![0]
     expect(firstArg).toEqual({ id: 1, full_text_translated: null })
+  })
+})
+
+describe('ArticleDetail translation display', () => {
+  const articleUrl = 'https://example.com/posts/1'
+  const articleKey = `/api/articles/by-url?url=${encodeURIComponent(articleUrl)}`
+  const article = {
+    id: 1,
+    feed_id: 2,
+    feed_name: 'Example Feed',
+    title: 'Example Article',
+    url: articleUrl,
+    published_at: '2026-03-04T00:00:00.000Z',
+    lang: 'en',
+    summary: null,
+    full_text: 'Original body',
+    full_text_translated: null,
+    translated_lang: null,
+    seen_at: '2026-03-04T00:00:00.000Z',
+    read_at: '2026-03-04T00:00:00.000Z',
+    bookmarked_at: null,
+    liked_at: null,
+  }
+  const defaultUseTranslate = mockUseTranslate.getMockImplementation()!
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import('../../hooks/use-translate')>('../../hooks/use-translate')
+    mockUseTranslate.mockImplementation(actual.useTranslate as unknown as typeof defaultUseTranslate)
+    mockApiPost.mockReset()
+    mockApiPost.mockResolvedValue(undefined)
+    mockStreamPost.mockReset()
+    mockStreamPost.mockImplementation(async (_url: string, onDelta: (text: string) => void) => {
+      onDelta('Translated body')
+      return { usage: { input_tokens: 0, output_tokens: 0 } }
+    })
+  })
+
+  afterEach(() => {
+    mockUseTranslate.mockImplementation(defaultUseTranslate)
+  })
+
+  it.each([
+    { name: 'differs from the UI language', translateTargetLang: 'zh', expectedLang: 'zh' },
+    { name: 'is the UI language', translateTargetLang: 'ja', expectedLang: 'ja' },
+    { name: 'is not set', translateTargetLang: null, expectedLang: 'ja' },
+    { name: 'is reset to automatic', translateTargetLang: '', expectedLang: 'ja' },
+  ])('shows the translation as soon as it finishes when the target language $name', async ({ translateTargetLang, expectedLang }) => {
+    const cache = new Map()
+    render(
+      <MemoryRouter>
+        <LocaleContext.Provider value={{ locale: 'ja', setLocale: vi.fn() }}>
+          <TooltipProvider>
+            <SWRConfig value={{ provider: () => cache, fallback: { [articleKey]: article }, revalidateOnMount: false }}>
+              <Routes>
+                <Route element={<OutletWrapper translateTargetLang={translateTargetLang} />}>
+                  <Route path="*" element={<ArticleDetail articleUrl={articleUrl} />} />
+                </Route>
+              </Routes>
+            </SWRConfig>
+          </TooltipProvider>
+        </LocaleContext.Provider>
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Original body')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '翻訳' }))
+
+    // The translation is written back to the SWR cache, and must still count as current afterwards
+    await waitFor(() => {
+      expect(cache.get(articleKey)?.data).toMatchObject({
+        full_text_translated: 'Translated body',
+        translated_lang: expectedLang,
+      })
+    })
+    expect(screen.getByText('Translated body')).toBeTruthy()
+    expect(screen.queryByText('コンテンツがありません')).toBeNull()
   })
 })

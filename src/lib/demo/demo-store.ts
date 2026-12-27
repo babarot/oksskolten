@@ -51,6 +51,7 @@ let conversations: SeedConversation[] = structuredClone(conversationsByLocale[cu
 let nextFeedId = Math.max(...feeds.map(f => f.id)) + 1
 let nextArticleId = Math.max(...articles.map(a => a.id)) + 1
 const translatedIds = new Set<number>()
+let translateTargetLang: string | null = null
 const summarizedIds = new Set<number>()
 
 /** Re-initialize conversations when locale changes. */
@@ -201,7 +202,7 @@ function toArticleDetail(a: SeedArticle): ArticleDetail {
     ...toArticleListItem(a),
     full_text: a.full_text,
     full_text_translated: translatedIds.has(a.id) ? (a.full_text_translated ?? null) : null,
-    translated_lang: translatedIds.has(a.id) ? getLocale() : null,
+    translated_lang: translatedIds.has(a.id) ? (translateTargetLang || getLocale()) : null,
     images_archived_at: null,
     feed_type: feeds.find(f => f.id === a.feed_id)?.type ?? 'rss',
     imageArchivingEnabled: false,
@@ -516,6 +517,15 @@ export const demoStore = {
   /** Mark an article as translated so full_text_translated becomes searchable. */
   markTranslated(id: number) {
     translatedIds.add(id)
+  },
+
+  getTranslateTargetLang(): string | null {
+    return translateTargetLang
+  },
+
+  /** Remember the translation language; an empty value means the UI language. */
+  setTranslateTargetLang(lang: string | null) {
+    translateTargetLang = lang || null
   },
 
   // --- Conversations ---
