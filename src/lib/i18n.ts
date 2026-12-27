@@ -129,7 +129,6 @@ const dict = {
 
   // ArticleDetail
   'article.noContent': { ja: 'コンテンツがありません', en: 'No content available', zh: '暂无内容'},
-  'article.jaTranslation': { ja: '日本語訳', en: 'Japanese', zh: '日语'},
   'article.original': { ja: '原文', en: 'Original', zh: '原文'},
   'article.sourceArticle': { ja: '元記事', en: 'Source Article', zh: '原文链接'},
   'article.summarize': { ja: '要約', en: 'Summarize', zh: '摘要'},
@@ -147,10 +146,10 @@ const dict = {
   'article.archiveImages': { ja: '画像を保存', en: 'Save Images', zh: '保存图片'},
   'article.imagesArchived': { ja: '画像保存済み', en: 'Images Saved', zh: '图片已保存'},
   'article.archivingImages': { ja: '画像を保存中...', en: 'Saving images...', zh: '正在保存图片...'},
-  'article.viewingTranslation': { ja: '日本語訳で表示中', en: 'Viewing translation', zh: '查看翻译'},
+  'article.viewingTranslation': { ja: '翻訳を表示中', en: 'Viewing translation', zh: '查看翻译'},
   'article.viewingOriginal': { ja: '原文を表示中', en: 'Viewing original', zh: '查看原文'},
   'article.switchToOriginal': { ja: '原文に切替 →', en: 'Switch to original →', zh: '切换到原文 →'},
-  'article.switchToTranslation': { ja: '日本語訳に切替 →', en: 'Switch to translation →', zh: '切换到翻译 →'},
+  'article.switchToTranslation': { ja: '翻訳に切替 →', en: 'Switch to translation →', zh: '切换到翻译 →'},
   'article.addBookmark': { ja: '後で読む', en: 'Read later', zh: '稍后阅读'},
   'article.removeBookmark': { ja: '後で読むを解除', en: 'Remove from read later', zh: '取消稍后阅读'},
   'article.addLike': { ja: 'いいね', en: 'Like', zh: '点赞'},
