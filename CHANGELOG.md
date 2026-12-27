@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.7.1](https://github.com/babarot/oksskolten/compare/v0.7.0...v0.7.1) - 2026-12-27
+
+### Bug fixes
+- Save chat translations under the translation language by @babarot in https://github.com/babarot/oksskolten/pull/240
+- Fall back to the original when a stored translation is stale by @babarot in https://github.com/babarot/oksskolten/pull/241
+- Close remaining gaps in the private URL check by @babarot in https://github.com/babarot/oksskolten/pull/243
+
 ## [v0.7.0](https://github.com/babarot/oksskolten/compare/v0.6.0...v0.7.0) - 2026-12-27
 
 ### New Features
