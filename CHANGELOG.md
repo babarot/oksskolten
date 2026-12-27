@@ -1,5 +1,25 @@
 # Changelog
 
+## [v0.7.0](https://github.com/babarot/oksskolten/compare/v0.6.0...v0.7.0) - 2026-12-27
+
+### New Features
+- Add Russian as a translation target language by @martsen in https://github.com/babarot/oksskolten/pull/231
+### Bug fixes
+- Update npm dependencies to fix Dependabot alerts by @babarot in https://github.com/babarot/oksskolten/pull/162
+- Play the HintBanner exit animation on dismiss by @babarot in https://github.com/babarot/oksskolten/pull/221
+- Fix the Claude Code chat and run the CLI without built-in tools by @martsen in https://github.com/babarot/oksskolten/pull/234
+- Remove author archive links only, not arXiv author search links by @martsen in https://github.com/babarot/oksskolten/pull/227
+- Keep score recalculation running on unparseable and future dates by @martsen in https://github.com/babarot/oksskolten/pull/226
+- Wait for a busy SQLite database instead of failing at once by @martsen in https://github.com/babarot/oksskolten/pull/229
+- Honor ALLOW_PRIVATE_URLS in SSRF checks by @BalderSKY in https://github.com/babarot/oksskolten/pull/236
+- Fix duplicated summaries and translations with Claude Code by @babarot in https://github.com/babarot/oksskolten/pull/237
+- Show the translation right after translating into a non-UI language by @babarot in https://github.com/babarot/oksskolten/pull/238
+- Refuse private URLs in FlareSolverr requests too by @babarot in https://github.com/babarot/oksskolten/pull/239
+### Improvements
+- Let CSS selector inference use any configured LLM provider by @babarot in https://github.com/babarot/oksskolten/pull/213
+- Add the Claude 5 models to the model list by @martsen in https://github.com/babarot/oksskolten/pull/230
+- Add an Authors line from citation_author meta tags when the body has none by @martsen in https://github.com/babarot/oksskolten/pull/228
+
 ## [v0.6.0](https://github.com/babarot/oksskolten/compare/v0.5.2...v0.6.0) - 2026-12-16
 ### New Features
 - Add CRON_ENABLED to turn off scheduled jobs by @babarot in https://github.com/babarot/oksskolten/pull/155
