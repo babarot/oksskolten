@@ -55,61 +55,126 @@ beforeEach(() => {
 // ============================================================
 
 describe('queryRssBridge', () => {
-  it('returns the first feed URL from RSS-Bridge response', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [{ url: 'https://example.com/feed.xml' }],
+  const SITE = 'https://site.example'
+  const relative = (bridge: string) => `./?action=display&context=By+user&bridge=${bridge}&format=Atom`
+  const absolute = (bridge: string) => `${BRIDGE_URL}/?action=display&context=By+user&bridge=${bridge}&format=Atom`
+
+  const atom = (...links: string[]) =>
+    `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${
+      links.map(link => `<entry><title>Post</title><link rel="alternate" type="text/html" href="${link}"/></entry>`).join('')
+    }</feed>`
+
+  /** Answers findfeed with the given URLs, and each bridge feed by the bridge's name. */
+  function mockBridge(findfeed: unknown[], feeds: Record<string, () => Response | Promise<Response>> = {}) {
+    mockFetch.mockImplementation(async (url: string) => {
+      const params = new URL(url).searchParams
+      if (params.get('action') === 'findfeed') return Response.json(findfeed.map(u => ({ url: u })))
+      const feed = feeds[params.get('bridge') ?? '']
+      if (!feed) throw new Error('ECONNREFUSED')
+      return feed()
     })
+  }
+  const displayed = () => mockFetch.mock.calls.map(([url]) => url as string).filter(url => !url.includes('action=findfeed'))
 
-    const result = await queryRssBridge('https://example.com')
-    expect(result).toBe('https://example.com/feed.xml')
-    expect(mockFetch).toHaveBeenCalledOnce()
-    expect(mockFetch.mock.calls[0][0]).toContain('action=findfeed')
-    expect(mockFetch.mock.calls[0][0]).toContain(encodeURIComponent('https://example.com'))
+  it('returns an absolute URL on RSS Bridge for a feed whose articles are on the site', async () => {
+    mockBridge([relative('Good')], { Good: () => new Response(atom(`${SITE}/post-1`)) })
+
+    expect(await queryRssBridge(SITE)).toBe(absolute('Good'))
+    const findfeed = new URL(mockFetch.mock.calls[0][0])
+    expect(findfeed.searchParams.get('action')).toBe('findfeed')
+    expect(findfeed.searchParams.get('url')).toBe(SITE)
   })
 
-  it('returns null when response is not ok', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: false })
-
-    const result = await queryRssBridge('https://example.com')
-    expect(result).toBeNull()
+  it.each([
+    ['http://rss-bridge.local/', 'http://rss-bridge.local/?'],
+    ['http://rss-bridge.local/bridge', 'http://rss-bridge.local/bridge/?'],
+    ['http://rss-bridge.local/bridge/', 'http://rss-bridge.local/bridge/?'],
+  ])('resolves the result against RSS_BRIDGE_URL=%s', async (bridgeUrl, expected) => {
+    vi.resetModules()
+    vi.stubEnv('RSS_BRIDGE_URL', bridgeUrl)
+    try {
+      const fresh = await import('./rss-bridge.js')
+      mockBridge([relative('Good')], { Good: () => new Response(atom(`${SITE}/post-1`)) })
+      const result = await fresh.queryRssBridge(SITE)
+      expect(result?.startsWith(expected)).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
   })
 
-  it('returns null when response is empty array', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [],
+  it('ignores a feed whose articles are on another site', async () => {
+    mockBridge([relative('Other')], { Other: () => new Response(atom('https://apnews.com/article/1', 'https://apnews.com/article/2')) })
+    expect(await queryRssBridge(SITE)).toBeNull()
+  })
+
+  it('ignores a feed that only reports an error of the bridge', async () => {
+    // RSS Bridge answers 200 with one entry that links to the bridge itself
+    mockBridge([relative('Broken')], { Broken: () => new Response(atom(absolute('Broken').replaceAll('&', '&amp;'))) })
+    expect(await queryRssBridge(SITE)).toBeNull()
+  })
+
+  it('takes a later result when the first one is not usable', async () => {
+    mockBridge([relative('Other'), relative('Good')], {
+      Other: () => new Response(atom('https://apnews.com/article/1')),
+      Good: () => new Response(atom(`${SITE}/post-1`)),
     })
-
-    const result = await queryRssBridge('https://example.com')
-    expect(result).toBeNull()
+    expect(await queryRssBridge(SITE)).toBe(absolute('Good'))
   })
 
-  it('returns null when feeds is not an array', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ url: 'something' }),
+  it('keeps the order of RSS Bridge when a later result answers first', async () => {
+    let answerFirst = (_res: Response) => {}
+    mockBridge([relative('Slow'), relative('Fast')], {
+      Slow: () => new Promise<Response>(resolve => { answerFirst = resolve }),
+      Fast: () => {
+        setTimeout(() => answerFirst(new Response(atom(`${SITE}/slow`))), 10)
+        return new Response(atom(`${SITE}/fast`))
+      },
     })
-
-    const result = await queryRssBridge('https://example.com')
-    expect(result).toBeNull()
+    expect(await queryRssBridge(SITE)).toBe(absolute('Slow'))
   })
 
-  it('returns null when first feed has no url string', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [{ title: 'Feed', url: 123 }],
-    })
-
-    const result = await queryRssBridge('https://example.com')
-    expect(result).toBeNull()
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['has no articles', () => new Response(atom())],
+    ['answers with an HTTP error', () => new Response('', { status: 500 })],
+    ['cannot be reached', () => Promise.reject(new Error('ECONNREFUSED'))],
+    ['times out', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+  ])('returns null when the feed %s', async (_name, feed) => {
+    mockBridge([relative('Feed')], { Feed: feed })
+    expect(await queryRssBridge(SITE)).toBeNull()
+    expect(displayed()).toEqual([absolute('Feed')])
   })
 
-  it('returns null when fetch throws', async () => {
-    mockFetch.mockRejectedValueOnce(new Error('network error'))
+  it('never requests a result outside RSS Bridge', async () => {
+    mockBridge([
+      'https://elsewhere.example/feed.xml',
+      '//elsewhere.example/?bridge=Good',
+      'http://192.168.1.1/',
+      'http://rss-bridge.local.elsewhere.example/',
+      'http://[bad',
+      123,
+    ])
+    expect(await queryRssBridge(SITE)).toBeNull()
+    expect(displayed()).toEqual([])
+  })
 
-    const result = await queryRssBridge('https://example.com')
-    expect(result).toBeNull()
+  it('checks a limited number of results', async () => {
+    const names = Array.from({ length: 8 }, (_, i) => `B${i}`)
+    mockBridge(names.map(relative), Object.fromEntries(names.map(name => [name, () => new Response(atom('https://apnews.com/a'))])))
+    expect(await queryRssBridge(SITE)).toBeNull()
+    expect(displayed()).toEqual(names.slice(0, 5).map(absolute))
+  })
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ['is not ok', () => new Response('{}', { status: 404 })],
+    ['is an empty array', () => Response.json([])],
+    ['is not an array', () => Response.json({ url: relative('Good') })],
+    ['has entries that are not objects', () => Response.json([null, 'x'])],
+    ['never comes', () => Promise.reject(new Error('network error'))],
+  ])('returns null when the findfeed answer %s', async (_name, answer) => {
+    mockFetch.mockImplementation(async () => answer())
+    expect(await queryRssBridge(SITE)).toBeNull()
+    expect(displayed()).toEqual([])
   })
 })
 

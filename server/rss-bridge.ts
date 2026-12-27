@@ -1,6 +1,7 @@
 import { JSDOM } from 'jsdom'
 import { XMLParser } from 'fast-xml-parser'
-import { fetchHtml } from './fetcher/http.js'
+import { fetchHtml, DEFAULT_TIMEOUT, DISCOVERY_TIMEOUT } from './fetcher/http.js'
+import { isRssBridgeUrl } from './fetcher/rss.js'
 import { fetchViaFlareSolverr } from './fetcher/flaresolverr.js'
 import { getSetting } from './db.js'
 import { getProvider } from './providers/llm/index.js'
@@ -12,6 +13,14 @@ const log = logger.child('rss-bridge')
 
 const RSS_BRIDGE_URL = process.env.RSS_BRIDGE_URL
 
+/** How many findfeed results are checked. They are fetched at the same time, so this bounds the load. */
+const MAX_FINDFEED_RESULTS = 5
+
+/**
+ * Find a feed for the site with RSS Bridge's findfeed. Each bridge decides by
+ * itself whether it matches the URL, and some match URLs of any site, so a
+ * result is returned only when its articles are on the site.
+ */
 export async function queryRssBridge(url: string): Promise<string | null> {
   if (!RSS_BRIDGE_URL) return null
 
@@ -19,20 +28,41 @@ export async function queryRssBridge(url: string): Promise<string | null> {
 
   try {
     const res = await fetch(endpoint, {
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT),
     })
 
     if (!res.ok) return null
 
-    const feeds: unknown = await res.json()
-    if (!Array.isArray(feeds) || feeds.length === 0) return null
+    const results: unknown = await res.json()
+    if (!Array.isArray(results)) return null
 
-    const firstUrl = (feeds[0] as Record<string, unknown>)?.url
-    return typeof firstUrl === 'string' ? firstUrl : null
+    const candidates = results
+      .map(result => resolveBridgeUrl((result as { url?: unknown } | null)?.url))
+      .filter(candidate => candidate !== null)
+      .slice(0, MAX_FINDFEED_RESULTS)
+
+    // Scheduled fetches give RSS Bridge the same time, so a slower feed would not work later either
+    const checks = await Promise.all(
+      candidates.map(candidate => validateBridgeFeed(candidate, url, DISCOVERY_TIMEOUT)),
+    )
+    const found = candidates.find((_, i) => checks[i] === 'valid') ?? null
+    if (!found && candidates.length > 0) log.info({ url, checks }, 'No findfeed result has articles on the site')
+    return found
   } catch (err) {
     log.warn({ err, url }, 'RSS-Bridge query failed')
     return null
   }
+}
+
+/**
+ * Make a findfeed URL, which is relative to RSS Bridge, absolute. Returns null
+ * for one that leads elsewhere: it is fetched without the private URL check.
+ */
+function resolveBridgeUrl(url: unknown): string | null {
+  const base = `${RSS_BRIDGE_URL?.replace(/\/+$/, '')}/`
+  if (typeof url !== 'string' || !URL.canParse(url, base)) return null
+  const resolved = new URL(url, base).href
+  return isRssBridgeUrl(resolved) ? resolved : null
 }
 
 const API_KEY_SETTINGS: Record<string, string> = {
@@ -235,9 +265,13 @@ export async function inferCssSelectorBridge(url: string): Promise<string | null
   }
 }
 
-async function validateBridgeFeed(bridgeUrl: string, originalUrl: string): Promise<'valid' | 'invalid' | 'unreachable'> {
+async function validateBridgeFeed(
+  bridgeUrl: string,
+  originalUrl: string,
+  timeout = DEFAULT_TIMEOUT,
+): Promise<'valid' | 'invalid' | 'unreachable'> {
   try {
-    const res = await fetch(bridgeUrl, { signal: AbortSignal.timeout(15_000) })
+    const res = await fetch(bridgeUrl, { signal: AbortSignal.timeout(timeout) })
     if (!res.ok) {
       return 'invalid'
     }
@@ -289,8 +323,8 @@ async function validateBridgeFeed(bridgeUrl: string, originalUrl: string): Promi
     // Need at least 1 article URL matching the origin domain
     return matchCount >= 1 && domainMatchCount >= 1 ? 'valid' : 'invalid'
   } catch (err) {
-    // Connection refused / timeout — Bridge is unreachable, trust LLM output
-    log.info('Bridge unreachable during validation, trusting LLM output')
+    // Connection refused / timeout. The caller decides: the LLM's output is trusted, findfeed's is not
+    log.info('Bridge unreachable during validation')
     return 'unreachable'
   }
 }
