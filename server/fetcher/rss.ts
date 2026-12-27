@@ -144,6 +144,8 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
   let responseEtag: string | null = null
   let responseLastModified: string | null = null
   let responseHeaders: Headers | null = null
+  // Where the feed was served from, after redirects
+  let feedUrl = rssUrl
 
   const isBridge = isRssBridgeUrl(rssUrl)
 
@@ -220,6 +222,7 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
           xml = extractRssFromFlareSolverr(flare.body)
         } else {
           xml = await decodeResponse(res)
+          feedUrl = res.url || rssUrl
         }
       } catch (err) {
         if (isCssBridge) {
@@ -250,7 +253,7 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
   // Parse XML and collect items — wrapped in try/catch for Fallback C
   let items: RssItem[]
   try {
-    items = await parseRssXml(xml)
+    items = (await parseRssXml(xml)).map(item => ({ ...item, url: resolveItemUrl(item.url, feedUrl) }))
   } catch (err) {
     // Fallback C: CssSelectorBridge parse failure → FlareSolverr direct scrape
     if (isCssBridge) {
@@ -269,6 +272,16 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
   // CssSelectorBridge: fix generic titles + enrich excerpts, then assign pseudo dates
   items = await fixGenericTitlesAndEnrichExcerpts(items, rssUrl)
   return { ...result, items: cleanItems(assignCssBridgePseudoDates(items, rssUrl)) }
+}
+
+/**
+ * Resolve a relative article link such as "/posts/hello/" against the feed's URL.
+ * Absolute URLs are returned as they are.
+ */
+function resolveItemUrl(url: string, feedUrl: string): string {
+  // The fast-xml-parser path can pass on a node with attributes instead of a string
+  if (typeof url !== 'string' || URL.canParse(url) || !URL.canParse(url, feedUrl)) return url
+  return new URL(url, feedUrl).href
 }
 
 const RSS_BRIDGE_ERROR_RE = /^Bridge returned error/i
