@@ -12,6 +12,11 @@ vi.mock('./ssrf.js', async (importOriginal) => ({
   safeFetch: (...args: unknown[]) => mockSafeFetch(...args),
 }))
 
+const mockFlareSolverr = vi.fn()
+vi.mock('./flaresolverr.js', () => ({
+  fetchViaFlareSolverr: (...args: unknown[]) => mockFlareSolverr(...args),
+}))
+
 // Controllable feedsmith mock — set feedsmithShouldFail = true to force fast-xml-parser fallback
 let feedsmithShouldFail = false
 vi.mock('feedsmith', async (importOriginal) => {
@@ -147,6 +152,7 @@ function mockResponse(body: string, ok = true, status = 200, contentType = 'appl
 describe('fetchAndParseRss', () => {
   beforeEach(() => {
     mockSafeFetch.mockReset()
+    mockFlareSolverr.mockReset()
     feedsmithShouldFail = false
   })
 
@@ -349,6 +355,26 @@ describe('fetchAndParseRss', () => {
     const { items } = await fetchAndParseRss({
       id: 1, name: 'test', url: 'https://example.com',
       rss_url: 'https://example.com/feed.xml',
+    } as any)
+
+    expect(items[0].url).toBe('https://new.example.com/post/')
+  })
+
+  it.each<[string, number, () => void]>([
+    ['the site requires a JS challenge', 1, () => {}],
+    ['the feed answers with an error', 0, () => mockSafeFetch.mockResolvedValue(mockResponse('', false, 403))],
+    ['the request fails', 0, () => mockSafeFetch.mockRejectedValue(new Error('ECONNRESET'))],
+  ])('resolves relative article links against the URL FlareSolverr ended up at when %s', async (_case, requiresJsChallenge, arrange) => {
+    arrange()
+    mockFlareSolverr.mockResolvedValue({
+      body: '<rss version="2.0"><channel><item><title>Post</title><link>/post/</link></item></channel></rss>',
+      contentType: 'application/rss+xml',
+      url: 'https://new.example.com/feed.xml',
+    })
+
+    const { items } = await fetchAndParseRss({
+      id: 1, name: 'test', url: 'https://example.com',
+      rss_url: 'https://example.com/feed.xml', requires_js_challenge: requiresJsChallenge,
     } as any)
 
     expect(items[0].url).toBe('https://new.example.com/post/')

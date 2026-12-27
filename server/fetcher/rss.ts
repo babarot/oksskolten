@@ -155,6 +155,7 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
     const flare = await fetchViaFlareSolverr(rssUrl)
     if (!flare) throw new Error('FlareSolverr failed')
     xml = extractRssFromFlareSolverr(flare.body)
+    feedUrl = flare.url
   } else {
     if (isBridge) {
       // RSS Bridge internal URL: use plain fetch (no SSRF check needed)
@@ -191,6 +192,7 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
         })
         if (!flare) throw new Error(`HTTP ${res.status}`)
         xml = extractRssFromFlareSolverr(flare.body)
+        feedUrl = flare.url
       } else {
         xml = await decodeResponse(res)
       }
@@ -220,6 +222,7 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
           const flare = await fetchViaFlareSolverr(rssUrl)
           if (!flare) throw new Error(`HTTP ${res.status}`)
           xml = extractRssFromFlareSolverr(flare.body)
+          feedUrl = flare.url
         } else {
           xml = await decodeResponse(res)
           feedUrl = res.url || rssUrl
@@ -235,6 +238,7 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
         const flare = await fetchViaFlareSolverr(rssUrl)
         if (!flare) throw err
         xml = extractRssFromFlareSolverr(flare.body)
+        feedUrl = flare.url
       }
     }
   }
