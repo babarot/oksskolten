@@ -87,7 +87,7 @@ All containers are connected via an `internal` bridge network. No ports are expo
 | `OLLAMA_BASE_URL` | Ollama URL | | Default `http://localhost:11434`. The setting in the UI takes precedence |
 | `VLLM_BASE_URL` | vLLM URL | | Default `http://localhost:8000`. The setting in the UI takes precedence |
 | `AUTH_DISABLED` | `1` to skip auth | | Requires `NODE_ENV=development`; the server refuses to start otherwise |
-| `ALLOW_PRIVATE_URLS` | `1` or `true` to allow private/loopback URLs in SSRF checks | | Non-HTTP protocols remain blocked. Use only for trusted self-hosted feeds |
+| `ALLOW_PRIVATE_URLS` | `1` or `true` to allow private/loopback URLs in SSRF checks | | Required to read feeds and articles on a LAN, directly or via FlareSolverr. Does not affect the services configured by the variables above (RSS Bridge, FlareSolverr, etc.). Non-HTTP protocols remain blocked. Use only for trusted self-hosted feeds |
 | `NO_SEED` | `1` to skip the demo seed data | | The seed runs only with `NODE_ENV=development` and no RSS feed in the DB |
 | `FLARESOLVERR_CONCURRENCY` | Max concurrent FlareSolverr requests | | Unlimited if not set |
 | `FETCH_CONCURRENCY` | Article fetch concurrency (semaphore) | | Default `5` |

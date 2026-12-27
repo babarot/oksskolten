@@ -655,6 +655,7 @@ Processing flow:
 3. If not specified, resolve the RSS URL through a 3-step fallback chain:
    - **Step 1: RSS auto-discovery** — Fetch the URL; if Content-Type is `xml`/`atom`/`rss`, adopt it directly as a feed. Otherwise, parse as HTML and look for `<link rel="alternate">` → try candidate paths (`/feed`, `/feed.xml`, `/rss`, `/rss.xml`, `/atom.xml`, `/index.xml`) → save to `rss_url` if found
      - **Bot auth fallback**: If the normal fetch returns 403, retry via FlareSolverr. When FlareSolverr is used, automatically set `requires_js_challenge = 1`, and all subsequent RSS fetching and article full-text fetching also go through FlareSolverr
+     - **Refused URL**: If the URL is private/loopback, or redirects to one, and `ALLOW_PRIVATE_URLS` is not set, stop here with an `error` event (`Blocked URL: ...`). The same applies to `POST /api/feeds/:id/re-detect`, which then keeps the feed's saved URLs
    - **Step 2: RSS Bridge findfeed** — If `RSS_BRIDGE_URL` is set, query with `?action=findfeed` → save to `rss_bridge_url` if found
    - **Step 3: CssSelectorBridge auto-estimation** — Use an LLM to analyze the page HTML and estimate the article list CSS selector → generate and validate a CssSelectorBridge URL → save to `rss_bridge_url` (see the "CssSelectorBridge Auto-Estimation" section for details)
    - All failed → return `201` with `rss_url = null`, `rss_bridge_url = null`. The frontend prompts the user to enter `rss_bridge_url`
