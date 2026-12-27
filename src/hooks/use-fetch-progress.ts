@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { useSWRConfig } from 'swr'
 import { authHeaders } from '../lib/fetcher'
+import { notifyArticlesFetched } from '../lib/articles-fetched'
 
 interface FeedProgress {
   fetched: number
@@ -58,6 +59,8 @@ export function useFetchProgress() {
       typeof key === 'string' && key.includes('/api/feeds'))
     void globalMutate((key: unknown) =>
       typeof key === 'string' && key.includes('/api/articles'))
+    // The filters above do not reach article lists: SWR skips the keys of useSWRInfinite
+    notifyArticlesFetched()
   }, [globalMutate])
 
   const startFeedFetch = useCallback(async (feedId: number): Promise<FetchResult> => {
