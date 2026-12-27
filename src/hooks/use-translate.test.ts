@@ -36,7 +36,7 @@ describe('useTranslate', () => {
   it('initializes fullTextTranslated from article.full_text_translated', () => {
     const metrics = mockMetrics()
     const { result } = renderHook(() =>
-      useTranslate({ id: 1, full_text_translated: '翻訳済みテキスト' }, metrics),
+      useTranslate({ id: 1, full_text_translated: '翻訳済みテキスト' }, metrics, 'ja'),
     )
     expect(result.current.fullTextTranslated).toBe('翻訳済みテキスト')
   })
@@ -44,7 +44,7 @@ describe('useTranslate', () => {
   it('sets viewMode to ja when translation exists', () => {
     const metrics = mockMetrics()
     const { result } = renderHook(() =>
-      useTranslate({ id: 1, full_text_translated: '翻訳' }, metrics),
+      useTranslate({ id: 1, full_text_translated: '翻訳' }, metrics, 'ja'),
     )
     expect(result.current.viewMode).toBe('translated')
   })
@@ -52,7 +52,7 @@ describe('useTranslate', () => {
   it('defaults viewMode to original when no translation', () => {
     const metrics = mockMetrics()
     const { result } = renderHook(() =>
-      useTranslate({ id: 1, full_text_translated: null }, metrics),
+      useTranslate({ id: 1, full_text_translated: null }, metrics, 'ja'),
     )
     expect(result.current.viewMode).toBe('original')
   })
@@ -60,7 +60,7 @@ describe('useTranslate', () => {
   it('falls back to original when the translation goes away', () => {
     const metrics = mockMetrics()
     const { result, rerender } = renderHook(
-      ({ article }) => useTranslate(article, metrics),
+      ({ article }) => useTranslate(article, metrics, 'ja'),
       { initialProps: { article: { id: 1, full_text_translated: '翻訳' as string | null } } },
     )
     expect(result.current.viewMode).toBe('translated')
@@ -68,6 +68,58 @@ describe('useTranslate', () => {
     rerender({ article: { id: 1, full_text_translated: null } })
 
     expect(result.current.fullTextTranslated).toBeNull()
+    expect(result.current.viewMode).toBe('original')
+  })
+
+  // The caller passes the UI language as the target until the settings arrive, and drops a
+  // translation in any other language, so the stored one becomes available only afterwards.
+  describe('when the target language changes after the article arrived', () => {
+    type Props = { article: { id: number; full_text_translated: string | null }; targetLang: string }
+    const setup = (initialProps: Props) => {
+      const metrics = mockMetrics()
+      return renderHook(({ article, targetLang }: Props) => useTranslate(article, metrics, targetLang), { initialProps })
+    }
+
+    it('shows the translation that became available', () => {
+      const { result, rerender } = setup({ article: { id: 1, full_text_translated: null }, targetLang: 'zh' })
+      expect(result.current.viewMode).toBe('original')
+
+      rerender({ article: { id: 1, full_text_translated: '翻訳' }, targetLang: 'ja' })
+
+      expect(result.current.viewMode).toBe('translated')
+    })
+
+    it('keeps the original when the reader switched to it', () => {
+      const { result, rerender } = setup({ article: { id: 1, full_text_translated: '翻訳' }, targetLang: 'ja' })
+      act(() => result.current.setViewMode('original'))
+
+      rerender({ article: { id: 1, full_text_translated: null }, targetLang: 'zh' })
+      rerender({ article: { id: 1, full_text_translated: '翻訳' }, targetLang: 'ja' })
+
+      expect(result.current.viewMode).toBe('original')
+    })
+
+    it('forgets the choice of the reader on another article', () => {
+      const { result, rerender } = setup({ article: { id: 1, full_text_translated: '翻訳' }, targetLang: 'ja' })
+      act(() => result.current.setViewMode('original'))
+
+      rerender({ article: { id: 2, full_text_translated: null }, targetLang: 'zh' })
+      rerender({ article: { id: 2, full_text_translated: '別の翻訳' }, targetLang: 'ja' })
+
+      expect(result.current.viewMode).toBe('translated')
+    })
+  })
+
+  it('stays on the original when a translation arrives without a change of the target language', () => {
+    const metrics = mockMetrics()
+    const { result, rerender } = renderHook(
+      ({ article }) => useTranslate(article, metrics, 'ja'),
+      { initialProps: { article: { id: 1, full_text_translated: null as string | null } } },
+    )
+
+    rerender({ article: { id: 1, full_text_translated: '翻訳' } })
+
+    expect(result.current.fullTextTranslated).toBe('翻訳')
     expect(result.current.viewMode).toBe('original')
   })
 
@@ -79,7 +131,7 @@ describe('useTranslate', () => {
 
     const metrics = mockMetrics()
     const article = { id: 10, full_text_translated: null }
-    const { result } = renderHook(() => useTranslate(article, metrics))
+    const { result } = renderHook(() => useTranslate(article, metrics, 'ja'))
 
     await act(async () => {
       await result.current.handleTranslate()
@@ -99,7 +151,7 @@ describe('useTranslate', () => {
 
     const metrics = mockMetrics()
     const article = { id: 1, full_text_translated: null }
-    const { result } = renderHook(() => useTranslate(article, metrics))
+    const { result } = renderHook(() => useTranslate(article, metrics, 'ja'))
 
     await act(async () => {
       await result.current.handleTranslate()
@@ -114,7 +166,7 @@ describe('useTranslate', () => {
 
     const metrics = mockMetrics()
     const article = { id: 1, full_text_translated: null }
-    const { result } = renderHook(() => useTranslate(article, metrics))
+    const { result } = renderHook(() => useTranslate(article, metrics, 'ja'))
 
     await act(async () => {
       await result.current.handleTranslate()
@@ -133,7 +185,7 @@ describe('useTranslate', () => {
 
     const metrics = mockMetrics()
     const article = { id: 1, full_text_translated: null }
-    const { result } = renderHook(() => useTranslate(article, metrics))
+    const { result } = renderHook(() => useTranslate(article, metrics, 'ja'))
 
     await act(async () => {
       await result.current.handleTranslate()
@@ -146,7 +198,7 @@ describe('useTranslate', () => {
     const metrics = mockMetrics()
     // Simulates what article-detail passes when translated_lang !== locale
     const { result } = renderHook(() =>
-      useTranslate({ id: 1, full_text_translated: null }, metrics),
+      useTranslate({ id: 1, full_text_translated: null }, metrics, 'ja'),
     )
     expect(result.current.fullTextTranslated).toBeNull()
     expect(result.current.viewMode).toBe('original')
@@ -157,7 +209,7 @@ describe('useTranslate', () => {
 
     const metrics = mockMetrics()
     const article = { id: 1, full_text_translated: null }
-    const { result } = renderHook(() => useTranslate(article, metrics))
+    const { result } = renderHook(() => useTranslate(article, metrics, 'ja'))
 
     await act(async () => {
       await result.current.handleTranslate()

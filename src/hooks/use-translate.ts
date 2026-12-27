@@ -12,29 +12,43 @@ const STREAMING_OPTIONS = {
 export function useTranslate(
   article: Pick<Article, 'id' | 'full_text_translated'> | undefined,
   metrics: ReturnType<typeof useMetrics>,
+  targetLang: string,
 ) {
-  const [selectedMode, setViewMode] = useState<ViewMode>('original')
+  const [selectedMode, setSelectedMode] = useState<ViewMode>('original')
   const [fullTextTranslated, setFullTextTranslated] = useState<string | null>(null)
   // The translation can go away after it was selected: the caller drops it as stale once the settings
   // arrive with another target language. Show the original then, not an empty body.
   const viewMode: ViewMode = fullTextTranslated ? selectedMode : 'original'
 
-  const initializedIdRef = useRef<number | null>(null)
+  // The view is chosen when an article arrives, and again when the target language changes: until the
+  // settings arrive, the caller takes the UI language as the target and passes no translation in
+  // another language. A choice made by the reader is kept for as long as the article is open.
+  // A translation that arrives without either change does not switch the text being read.
+  const initializedRef = useRef<{ id: number; targetLang: string } | null>(null)
+  const chosenByReaderRef = useRef(false)
   useEffect(() => {
     if (article) {
       setFullTextTranslated(article.full_text_translated)
-      if (initializedIdRef.current !== article.id) {
-        initializedIdRef.current = article.id
-        setViewMode(article.full_text_translated ? 'translated' : 'original')
+      const isNewArticle = initializedRef.current?.id !== article.id
+      const isNewTargetLang = initializedRef.current?.targetLang !== targetLang
+      initializedRef.current = { id: article.id, targetLang }
+      if (isNewArticle) chosenByReaderRef.current = false
+      if (isNewArticle || (isNewTargetLang && !chosenByReaderRef.current)) {
+        setSelectedMode(article.full_text_translated ? 'translated' : 'original')
       }
     }
-  }, [article])
+  }, [article, targetLang])
+
+  const setViewMode = useCallback((mode: ViewMode) => {
+    chosenByReaderRef.current = true
+    setSelectedMode(mode)
+  }, [])
 
   const options = useMemo(() => ({
     ...STREAMING_OPTIONS,
     onComplete: (text: string) => {
       setFullTextTranslated(text)
-      setViewMode('translated')
+      setSelectedMode('translated')
     },
   }), [])
 
