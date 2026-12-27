@@ -53,6 +53,15 @@ describe('detectLanguage', () => {
     expect(detectLanguage('')).toBe('en')
   })
 
+  it('returns "ru" for Russian (Cyrillic) text', () => {
+    expect(detectLanguage('Это русский текст, написанный для проверки определения языка.')).toBe('ru')
+  })
+
+  it('keeps "en" for English text with a few Cyrillic words', () => {
+    const text = 'This English article mentions a Russian word, ' + 'привет, '.repeat(2) + 'x'.repeat(400)
+    expect(detectLanguage(text)).toBe('en')
+  })
+
   it('uses only first 1000 chars for detection', () => {
     const ja = 'あ'.repeat(200)
     const en = 'a'.repeat(2000)

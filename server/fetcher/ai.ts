@@ -18,7 +18,10 @@ export interface AiTextResult {
 export function detectLanguage(fullText: string): string {
   const sample = fullText.slice(0, 1000)
   const jaCount = (sample.match(/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/g) || []).length
-  return jaCount / sample.length > 0.1 ? 'ja' : 'en'
+  if (jaCount / sample.length > 0.1) return 'ja'
+  // Cyrillic-dominant text is Russian, so it is not offered a translation into Russian.
+  const cyrCount = (sample.match(/[\u0400-\u04FF]/g) || []).length
+  return cyrCount / sample.length > 0.3 ? 'ru' : 'en'
 }
 
 

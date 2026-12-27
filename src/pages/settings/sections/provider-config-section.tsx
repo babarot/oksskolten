@@ -41,6 +41,7 @@ export function ProviderConfigSection({ t, settings }: { t: TFunc; settings: Set
               { value: 'ja', label: t('settings.languageJa') },
               { value: 'en', label: t('settings.languageEn') },
               { value: 'zh', label: t('settings.languageZh') },
+              { value: 'ru', label: t('settings.languageRu') },
             ] as const).map(opt => (
               <button
                 key={opt.value}
