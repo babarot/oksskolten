@@ -109,7 +109,12 @@ export const POST_CLEAN_SELECTORS: string[] = [
   '[href*="/tag/"]',
   '[href*="/tags/"]',
   '[href*="/topics"]',
-  '[href*="author"]',
+  // Author *archive* links only. A bare `author` substring also matched
+  // arXiv's per-author search links (`/search/cs?searchtype=author&query=...`),
+  // which wiped every author name off abs pages and left only the commas.
+  '[href*="/author/"]',
+  '[href*="/authors/"]',
+  '[href*="?author="]',
   '[href*="#toc"]',
   '[href="#top"]',
   '[href="#Top"]',

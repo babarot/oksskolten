@@ -67,6 +67,23 @@ describe('claudeCodeProvider.requireKey', () => {
   })
 })
 
+// --- CLI arguments ---
+
+describe('claude CLI arguments', () => {
+  it('runs without built-in tools or MCP servers, since the prompt carries untrusted article text', async () => {
+    const proc = createMockProcess()
+    mockSpawn.mockReturnValue(proc)
+    const promise = claudeCodeProvider.createMessage(defaultParams)
+    pushLine(proc, { type: 'result', result: 'ok', usage: { input_tokens: 1, output_tokens: 1 } })
+    closeProc(proc)
+    await promise
+
+    const args = mockSpawn.mock.calls[0][1] as string[]
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+    expect(args).toContain('--strict-mcp-config')
+  })
+})
+
 // --- createMessage ---
 
 describe('claudeCodeProvider.createMessage', () => {
