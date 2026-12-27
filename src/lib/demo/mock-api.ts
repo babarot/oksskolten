@@ -143,7 +143,7 @@ export async function demoFetcher(url: string): Promise<unknown> {
       'translate.provider': 'deepl',
       'translate.model': '',
       'translate.max_tokens': null,
-      'translate.target_lang': null,
+      'translate.target_lang': demoStore.getTranslateTargetLang(),
     }
   }
 
@@ -310,7 +310,10 @@ export async function demoApiPatch(url: string, body: unknown): Promise<unknown>
 
   // /api/settings/preferences
   if (path === '/api/settings/preferences') {
-    return {} // no-op, settings are localStorage-based
+    const patch = asBody<{ 'translate.target_lang'?: string | null }>(body)
+    const targetLang = patch['translate.target_lang']
+    if (targetLang !== undefined) demoStore.setTranslateTargetLang(targetLang)
+    return {} // other settings are localStorage-based
   }
 
   return {}
