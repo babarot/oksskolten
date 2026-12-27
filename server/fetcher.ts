@@ -113,6 +113,8 @@ export async function fetchArticleContent(
   },
 ): Promise<FetchedContent> {
   let fullText: string | null = null
+  /** What was extracted, without an added Authors line; decides the RSS fallback */
+  let bodyText: string | null = null
   let ogImage: string | null = null
   let excerpt: string | null = null
   let lang: string | null = null
@@ -129,14 +131,17 @@ export async function fetchArticleContent(
 
   if (existing?.full_text) {
     fullText = existing.full_text
+    bodyText = fullText
     ogImage = existing.og_image
   } else if (isAnchorLink && options?.listingExcerpt) {
     fullText = convertHtmlToMarkdown(options.listingExcerpt)
+    bodyText = fullText
     excerpt = markdownToExcerpt(fullText)
   } else {
     try {
       const result = await fetchFullText(url, { requiresJsChallenge: options?.requiresJsChallenge })
       fullText = result.fullText
+      bodyText = result.bodyText
       ogImage = result.ogImage
       excerpt = result.excerpt
       title = result.title
@@ -150,8 +155,8 @@ export async function fetchArticleContent(
   // This is the last resort after fetchFullText and its internal FlareSolverr retry
   // (which also uses MIN_EXTRACTED_LENGTH) have both failed to produce enough content.
   if (options?.listingExcerpt) {
-    const extractedLen = fullText?.replace(/\s+/g, ' ').trim().length ?? 0
-    const shouldFallback = !fullText || isBotBlockPage(fullText) || extractedLen < MIN_EXTRACTED_LENGTH
+    const extractedLen = bodyText?.replace(/\s+/g, ' ').trim().length ?? 0
+    const shouldFallback = !bodyText || isBotBlockPage(bodyText) || extractedLen < MIN_EXTRACTED_LENGTH
     if (shouldFallback) {
       const md = convertHtmlToMarkdown(options.listingExcerpt)
       const mdLen = md.replace(/\s+/g, ' ').trim().length

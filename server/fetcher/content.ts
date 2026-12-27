@@ -193,9 +193,10 @@ export async function fetchFullText(articleUrl: string, options?: FetchFullTextO
   const input: ParseHtmlInput = { html: cleanedHtml, articleUrl, cleanerConfig }
   const result = await runWithTimeout(input, WORKER_TIMEOUT_MS)
 
-  // Step 3: FlareSolverr fallback if extracted text is too short or looks like garbage
-  const extractedLen = result.fullText.replace(/\s+/g, ' ').trim().length
-  const needsRetry = extractedLen < MIN_EXTRACTED_LENGTH || isGarbageExtraction(result.fullText)
+  // Step 3: FlareSolverr fallback if extracted text is too short or looks like garbage.
+  // Judged on bodyText: a long Authors line must not make an empty page look complete.
+  const extractedLen = result.bodyText.replace(/\s+/g, ' ').trim().length
+  const needsRetry = extractedLen < MIN_EXTRACTED_LENGTH || isGarbageExtraction(result.bodyText)
   if (needsRetry && !requiresJsChallenge) {
     const flare = await fetchViaFlareSolverr(articleUrl, {
       waitForSelector: 'article, main, [role="main"], .post-content, .entry-content',
@@ -204,7 +205,7 @@ export async function fetchFullText(articleUrl: string, options?: FetchFullTextO
       const flareHtml = stripHeavyTags(extractAnchoredContentHtml(flare.body, articleUrl))
       const flareInput: ParseHtmlInput = { html: flareHtml, articleUrl, cleanerConfig }
       const flareResult = await runWithTimeout(flareInput, WORKER_TIMEOUT_MS)
-      const flareLen = flareResult.fullText.replace(/\s+/g, ' ').trim().length
+      const flareLen = flareResult.bodyText.replace(/\s+/g, ' ').trim().length
       if (flareLen > extractedLen) {
         return flareResult
       }

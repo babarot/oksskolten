@@ -2283,6 +2283,50 @@ describe('FlareSolverr — fetchFullText', () => {
     expect(result.fullText).toContain('paragraph of article content')
   })
 
+  describe('with a citation_author line on a page that has almost no body', () => {
+    // Middle initials end with a period, so a long list can also look like prose.
+    const names = Array.from({ length: 30 }, (_, i) => `Family${String.fromCharCode(97 + (i % 26))}, Given B.`)
+    const metas = names.map(name => `<meta name="citation_author" content="${name}"/>`).join('')
+    const page = (body: string) =>
+      `<!DOCTYPE html><html><head><title>Paper</title>${metas}</head><body><article>${body}</article></body></html>`
+    const shell = page('<p>Loading the article, please wait.</p>')
+    const sentence = 'The rendered page has the whole abstract of the paper. '
+
+    it('still retries, and keeps the author line on the adopted result', async () => {
+      mockFetch.mockResolvedValue(mockResponse(shell))
+      mockFlareSolverr.mockResolvedValue({ body: page(`<p>${sentence.repeat(10)}</p>`), contentType: 'text/html' })
+
+      const result = await fetchFullText('https://papers.example.com/1')
+
+      expect(mockFlareSolverr).toHaveBeenCalledTimes(1)
+      expect(result.fullText).toMatch(/^Authors: Given B\. Familya; /)
+      expect(result.fullText).toContain('The rendered page')
+      expect(result.bodyText).not.toContain('Authors:')
+    })
+
+    it('compares the retry by its body, not by the author line', async () => {
+      mockFetch.mockResolvedValue(mockResponse(shell))
+      // Longer than the shell's body, shorter than the shell with its author line.
+      const rendered = `<html><head><title>Paper</title></head><body><article><p>${sentence.repeat(3)}</p></article></body></html>`
+      mockFlareSolverr.mockResolvedValue({ body: rendered, contentType: 'text/html' })
+
+      const result = await fetchFullText('https://papers.example.com/1')
+
+      expect(result.fullText).toContain('The rendered page')
+    })
+
+    it('still falls back to the RSS content', async () => {
+      const { fetchArticleContent } = await import('./fetcher.js')
+      mockFetch.mockResolvedValue(mockResponse(shell))
+
+      const result = await fetchArticleContent('https://papers.example.com/1', {
+        listingExcerpt: `<p>${sentence.repeat(5)}</p>`,
+      })
+
+      expect(result.fullText).toContain('The rendered page')
+    })
+  })
+
   it('extracts only the targeted section for anchor-link articles', async () => {
     const html = `<!DOCTYPE html>
 <html>

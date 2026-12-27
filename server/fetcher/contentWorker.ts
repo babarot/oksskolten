@@ -67,6 +67,8 @@ export interface ParseHtmlInput {
 
 export interface ParseHtmlResult {
   fullText: string
+  /** `fullText` without the added Authors line: what was extracted, for judging whether it is enough. */
+  bodyText: string
   ogImage: string | null
   excerpt: string | null
   title: string | null
@@ -170,7 +172,8 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
   )
   // Excerpt is computed from the body alone — the author line below is
   // metadata, and prepending it would push the abstract out of the preview.
-  const excerpt = markdownToExcerpt(fullText)
+  const bodyText = fullText
+  const excerpt = markdownToExcerpt(bodyText)
 
   // "; " rather than ", " so a name that kept its own comma (an unflipped
   // suffix form) can't be mistaken for two authors.
@@ -179,7 +182,7 @@ export function parseHtml(input: ParseHtmlInput): ParseHtmlResult {
   }
 
   const title = article?.title || ogTitle || htmlTitle
-  return { fullText, ogImage, excerpt, title }
+  return { fullText, bodyText, ogImage, excerpt, title }
 }
 
 // piscina default export: receives serializable input, returns serializable output

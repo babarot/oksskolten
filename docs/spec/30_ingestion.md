@@ -209,7 +209,8 @@ fetchFullText(articleUrl, cleanerConfig?)
 ├─ 8. Authors line from citation_author meta tags
 │     Prepends "Authors: Given Family; ..." when the page has the tags and the
 │     Markdown does not already show most of the authors ahead of the abstract
-│     (names in references or body text do not count). Not part of the excerpt
+│     (names in references or body text do not count). Not part of the excerpt,
+│     nor of the length and quality checks in step 9 and the RSS fallback
 │
 └─ 9. FlareSolverr automatic retry (quality gate) [Main Thread]
       If requires_js_challenge was NOT set and the extracted text is
