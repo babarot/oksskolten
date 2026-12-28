@@ -51,7 +51,10 @@ let currentConvLocale: DemoLocale = getLocale()
 let conversations: SeedConversation[] = structuredClone(conversationsByLocale[currentConvLocale] ?? conversationsByLocale.en) as SeedConversation[]
 let nextFeedId = Math.max(...feeds.map(f => f.id)) + 1
 let nextArticleId = Math.max(...articles.map(a => a.id)) + 1
-const translatedIds = new Set<number>()
+/** The only language that the seed has translations in */
+const PREPARED_TRANSLATION_LANG = 'ja'
+/** Article id to the language it was translated into. It stays when the target language changes later. */
+const translatedLangs = new Map<number, string>()
 let translateTargetLang: string | null = null
 const summarizedIds = new Set<number>()
 
@@ -130,6 +133,21 @@ function articleSummary(a: SeedArticle): string | null {
   return (getLocale() === 'ja' ? a.summary_ja : a.summary) ?? a.summary ?? null
 }
 
+/** What the demo shows as the summary: the prepared one, or a notice in the UI language. */
+function summaryText(a: SeedArticle | undefined): string {
+  return (a && articleSummary(a)) ?? dt('demo.summaryReply')
+}
+
+/** The translation prepared in the seed, or null when there is none in this language. */
+function preparedTranslation(a: SeedArticle, lang: string | undefined): string | null {
+  return lang === PREPARED_TRANSLATION_LANG ? a.full_text_translated : null
+}
+
+/** What the demo shows as the translation: the prepared one, or a notice in the UI language. */
+function translationText(a: SeedArticle | undefined, lang: string): string {
+  return (a && preparedTranslation(a, lang)) ?? dt('demo.translateReply')
+}
+
 function feedName(feedId: number): string {
   return feeds.find(f => f.id === feedId)?.name ?? 'Unknown'
 }
@@ -199,11 +217,14 @@ function toArticleListItem(a: SeedArticle): ArticleListItem {
 }
 
 function toArticleDetail(a: SeedArticle): ArticleDetail {
+  const translatedLang = translatedLangs.get(a.id) ?? null
   return {
     ...toArticleListItem(a),
+    // The lists leave the notice out: it says nothing about the article
+    summary: summarizedIds.has(a.id) ? summaryText(a) : null,
     full_text: a.full_text,
-    full_text_translated: translatedIds.has(a.id) ? (a.full_text_translated ?? null) : null,
-    translated_lang: translatedIds.has(a.id) ? resolveTranslateTargetLang(translateTargetLang, getLocale()) : null,
+    full_text_translated: translatedLang != null ? translationText(a, translatedLang) : null,
+    translated_lang: translatedLang,
     images_archived_at: null,
     feed_type: feeds.find(f => f.id === a.feed_id)?.type ?? 'rss',
     imageArchivingEnabled: false,
@@ -459,8 +480,9 @@ export const demoStore = {
       const title = a.title.toLowerCase()
       const feed = feedName(a.feed_id).toLowerCase()
       const text = (a.full_text ?? '').toLowerCase()
-      const textJa = translatedIds.has(a.id) ? (a.full_text_translated ?? '').toLowerCase() : ''
-      return title.includes(query) || feed.includes(query) || text.includes(query) || textJa.includes(query)
+      // Not the notice shown when there is no prepared translation: it says nothing about the article
+      const translation = (preparedTranslation(a, translatedLangs.get(a.id)) ?? '').toLowerCase()
+      return title.includes(query) || feed.includes(query) || text.includes(query) || translation.includes(query)
     })
 
     if (params.bookmarked) result = result.filter(a => a.bookmarked_at != null)
@@ -483,11 +505,9 @@ export const demoStore = {
     }
   },
 
-  /** Get raw summary text for streaming (not exposed to UI via article fields). */
-  getArticleSummary(id: number): string | null {
-    const a = articles.find(a => a.id === id)
-    if (!a) return null
-    return articleSummary(a)
+  /** Get the text to stream as the summary. */
+  getArticleSummary(id: number): string {
+    return summaryText(articles.find(a => a.id === id))
   },
 
   /** Mark an article as summarized so summary persists for the session. */
@@ -509,15 +529,14 @@ export const demoStore = {
     return a?.full_text?.length ?? 0
   },
 
-  /** Get pre-prepared translation for streaming. */
-  getArticleTranslation(id: number): string | null {
-    const a = articles.find(a => a.id === id)
-    return a?.full_text_translated ?? null
+  /** Get the text to stream as the translation into the language. */
+  getArticleTranslation(id: number, lang: string): string {
+    return translationText(articles.find(a => a.id === id), lang)
   },
 
-  /** Mark an article as translated so full_text_translated becomes searchable. */
-  markTranslated(id: number) {
-    translatedIds.add(id)
+  /** Mark an article as translated into the language, so that the translation persists for the session. */
+  markTranslated(id: number, lang: string) {
+    translatedLangs.set(id, lang)
   },
 
   /** The language that new translations are marked with */
