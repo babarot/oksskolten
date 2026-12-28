@@ -15,15 +15,7 @@ export interface AiTextResult {
   monthlyChars?: number
 }
 
-export function detectLanguage(fullText: string): string {
-  const sample = fullText.slice(0, 1000)
-  const jaCount = (sample.match(/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/g) || []).length
-  if (jaCount / sample.length > 0.1) return 'ja'
-  // Cyrillic-dominant text is Russian, so it is not offered a translation into Russian.
-  const cyrCount = (sample.match(/[\u0400-\u04FF]/g) || []).length
-  return cyrCount / sample.length > 0.3 ? 'ru' : 'en'
-}
-
+export { detectLanguage } from '../lib/detect-language.js'
 
 function buildSummarizePrompt(fullText: string): string {
   const lang = getSetting('general.language') || DEFAULT_LANGUAGE

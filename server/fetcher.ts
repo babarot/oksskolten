@@ -70,6 +70,8 @@ function refreshStaleArticles(feedId: number, rssItems: RssItem[]): void {
       updateArticleContent(candidate.id, {
         full_text: md,
         excerpt: markdownToExcerpt(md),
+        // The language was detected from the old fragment
+        lang: detectLanguage(md),
         // The old full_text was garbage, so any derived summary or
         // translation produced from it is also garbage. Clear them so
         // the UI / chat tools regenerate on next access.

@@ -160,6 +160,79 @@ describe('runMigrations', () => {
     const rows = db.prepare("SELECT url FROM articles WHERE url = 'https://x.example/kiji/a'").all() as { url: string }[]
     expect(rows).toHaveLength(1) // exactly one survives
   })
+
+  describe('detect_chinese_v1', () => {
+    const ZH = '这是一篇关于人工智能的文章，介绍了最近的研究成果。'
+    const JA = 'これは日本語で書かれた記事です。'
+
+    function insert(url: string, lang: string | null, fullText: string | null): number {
+      const feedId = (getDb().prepare('SELECT id FROM feeds LIMIT 1').get() as { id: number } | undefined)?.id
+        ?? createFeed({ name: 'X', url: 'https://x.example' }).id
+      return Number(getDb().prepare(`
+        INSERT INTO articles (feed_id, title, url, published_at, lang, full_text, full_text_translated, translated_lang, summary, read_at)
+        VALUES (?, 't', ?, '2025-01-01T00:00:00Z', ?, ?, 'translation', 'en', 'summary', '2025-01-02T00:00:00Z')
+      `).run(feedId, url, lang, fullText).lastInsertRowid)
+    }
+    const row = (id: number) => {
+      const { _metadata, ...columns } = getDb().prepare('SELECT * FROM articles WHERE id = ?').get(id) as Record<string, unknown>
+      return columns // without the timing that libsql adds
+    }
+    const isApplied = () => getDb().prepare("SELECT 1 FROM _migrations WHERE name = 'detect_chinese_v1'").get() !== undefined
+    const forget = () => getDb().prepare("DELETE FROM _migrations WHERE name = 'detect_chinese_v1'").run()
+
+    it('is applied to a new database', () => {
+      expect(isApplied()).toBe(true)
+    })
+
+    it('changes only the language, and only of Chinese articles stored as Japanese', () => {
+      const zh = insert('https://x.example/zh', 'ja', ZH)
+      const others = [
+        insert('https://x.example/ja', 'ja', JA),
+        insert('https://x.example/en', 'en', ZH),
+        insert('https://x.example/null', null, ZH),
+        insert('https://x.example/empty', 'ja', null),
+      ]
+      const zhBefore = row(zh)
+      const othersBefore = others.map(row)
+
+      forget()
+      runMigrations()
+
+      expect(row(zh)).toEqual({ ...zhBefore, lang: 'zh' })
+      expect(others.map(row)).toEqual(othersBefore)
+      expect(isApplied()).toBe(true)
+    })
+
+    it('reads every page of a larger database', () => {
+      const ids = getDb().transaction(() =>
+        Array.from({ length: 1201 }, (_, i) => insert(`https://x.example/${i}`, 'ja', i % 2 ? JA : ZH)))()
+      forget()
+      runMigrations()
+      expect(ids.map(id => row(id).lang)).toEqual(ids.map((_, i) => i % 2 ? 'ja' : 'zh'))
+    })
+
+    it('runs once', () => {
+      const id = insert('https://x.example/later', 'ja', ZH)
+      runMigrations()
+      expect(row(id).lang).toBe('ja')
+    })
+
+    it('changes nothing when it fails midway, and starts over the next time', () => {
+      const ids = [insert('https://x.example/1', 'ja', ZH), insert('https://x.example/2', 'ja', ZH)]
+      forget()
+      getDb().exec(`
+        CREATE TRIGGER fail_second BEFORE UPDATE OF lang ON articles WHEN NEW.id = ${ids[1]}
+        BEGIN SELECT RAISE(ABORT, 'stopped'); END
+      `)
+      expect(() => runMigrations()).toThrow('stopped')
+      expect(ids.map(id => row(id).lang)).toEqual(['ja', 'ja'])
+      expect(isApplied()).toBe(false)
+
+      getDb().exec('DROP TRIGGER fail_second')
+      runMigrations()
+      expect(ids.map(id => row(id).lang)).toEqual(['zh', 'zh'])
+    })
+  })
 })
 
 // --- WAL and foreign keys ---

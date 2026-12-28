@@ -934,6 +934,37 @@ describe('fetchAllFeeds', () => {
     expect(row.translated_lang).toBeNull()
   })
 
+  it('detects the language again when a stale article gets the RSS body', async () => {
+    const feed = seedFeed()
+    // A fragment without kana was detected as Chinese
+    insertArticle({
+      feed_id: feed.id,
+      title: '記事のタイトル',
+      url: 'https://example.com/fragment',
+      published_at: '2024-01-01T00:00:00Z',
+      lang: 'zh',
+      full_text: '注目記事',
+    })
+
+    const description = '<p>これはフィードに入っている記事の本文です。保存されていた断片よりもずっと長いので、置き換わります。</p>'
+    const rssXml = rss20Xml('Test', [
+      { title: '記事のタイトル', link: 'https://example.com/fragment', description },
+    ])
+
+    mockFetch.mockImplementation((url: string | URL) => {
+      const u = url.toString()
+      if (u === feed.rss_url) return Promise.resolve(mockResponse(rssXml, { headers: { 'content-type': 'application/rss+xml' } }))
+      return Promise.resolve(mockResponse('', { status: 404 }))
+    })
+
+    await fetchAllFeeds()
+
+    const { getDb } = await import('./db.js')
+    const row = getDb().prepare('SELECT full_text, lang FROM articles WHERE url = ?').get('https://example.com/fragment') as { full_text: string; lang: string }
+    expect(row.full_text).toContain('フィードに入っている')
+    expect(row.lang).toBe('ja')
+  })
+
   it('matches RSS items to stale articles across URL encoding differences', async () => {
     const feed = seedFeed()
     // Stored URL uses percent-encoded Japanese path.
