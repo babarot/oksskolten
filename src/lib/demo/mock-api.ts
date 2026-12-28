@@ -347,20 +347,22 @@ export async function demoStreamPost(
   let inputTokens: number
   if (url.includes('summarize')) {
     const id = extractId(url, /\/api\/articles\/(\d+)\/summarize/)
-    text = (id != null ? demoStore.getArticleSummary(id) : null) ?? dt('demo.summaryReply')
+    text = id != null ? demoStore.getArticleSummary(id) : dt('demo.summaryReply')
     inputTokens = id != null ? demoStore.getArticleFullTextLength(id) : text.length
     if (id != null) demoStore.markSummarized(id)
   } else {
     const id = extractId(url, /\/api\/articles\/(\d+)\/translate/)
-    text = (id != null ? demoStore.getArticleTranslation(id) : null) ?? dt('demo.translateReply')
+    // Decided once, as on the server: the target language can change while the translation runs
+    const translatedLang = demoStore.getTranslatedLang()
+    text = id != null ? demoStore.getArticleTranslation(id, translatedLang) : dt('demo.translateReply')
     inputTokens = id != null ? demoStore.getArticleFullTextLength(id) : text.length
-    if (id != null) demoStore.markTranslated(id)
+    if (id != null) demoStore.markTranslated(id, translatedLang)
     // Simulate translation API latency (0.5–1.5s) then return all at once
     await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 1000))
     onDelta(text)
     return {
       usage: { input_tokens: inputTokens, output_tokens: text.length, billing_mode: 'anthropic', model: 'demo' },
-      translated_lang: demoStore.getTranslatedLang(),
+      translated_lang: translatedLang,
     }
   }
   await streamText(text, onDelta)
