@@ -47,7 +47,7 @@ let articleRequestFails = false
 
 function renderArticle(chatPosition: 'fab' | 'inline') {
   const context = { settings: { internalLinks: 'off', chatPosition, translateTargetLang: null } }
-  render(
+  return render(
     <MemoryRouter>
       <LocaleContext.Provider value={{ locale: 'en', setLocale: vi.fn() }}>
         <TooltipProvider>
@@ -124,6 +124,37 @@ describe.each(['fab', 'inline'] as const)('ArticleDetail after a chat answer (%s
   })
 })
 
+describe('ArticleDetail after the page made a translation or a summary', () => {
+  const articleRequests = () => mockFetcher.mock.calls.filter(([key]) => key === articleKey).length
+
+  // The service worker saves the article as the server answers it, so without a new request a reload
+  // would show the article as it was before
+  it.each([
+    ['Translate', { full_text_translated: 'Made on the page', translated_lang: 'en' }],
+    ['Summarize', { summary: 'Made on the page' }],
+  ])('%s: fetches the article again and keeps the result, also when that fails', async (button, saved) => {
+    for (const fails of [false, true]) {
+      stored = original
+      articleRequestFails = false
+      const { unmount } = renderArticle('inline')
+      await screen.findByText('Original body')
+      mockStreamPost.mockImplementation(async (_url: string, onDelta: (text: string) => void) => {
+        onDelta('Made on the page')
+        stored = { ...stored, ...saved }
+        articleRequestFails = fails
+        return { usage: { input_tokens: 0, output_tokens: 0 }, translated_lang: 'en' }
+      })
+      const before = articleRequests()
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      await waitFor(() => expect(articleRequests()).toBe(before + 1))
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(articleRequests()).toBe(before + 1)
+      expect(screen.getByText('Made on the page')).toBeTruthy()
+      unmount()
+    }
+  })
+})
+
 describe('ArticleDetail refresh after a chat answer', () => {
   it('keeps the article when the refresh fails', async () => {
     renderArticle('inline')
@@ -170,7 +201,11 @@ describe('ArticleDetail refresh after a chat answer', () => {
     mockStreamPost.mockImplementation((_url: string, onDelta: (text: string) => void) => {
       onDelta('Partial')
       return new Promise(resolve => {
-        endTranslation = () => { onDelta(' and complete'); resolve({ usage: { input_tokens: 0, output_tokens: 0 } }) }
+        endTranslation = () => {
+          onDelta(' and complete')
+          stored = { ...stored, full_text_translated: 'Partial and complete', translated_lang: 'en' } // saved before the stream ends
+          resolve({ usage: { input_tokens: 0, output_tokens: 0 } })
+        }
       })
     })
     fireEvent.click(screen.getByRole('button', { name: 'Translate' }))

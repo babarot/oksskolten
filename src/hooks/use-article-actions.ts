@@ -1,20 +1,25 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import { apiPatch, apiPost, apiDelete } from '../lib/fetcher'
+import { startSave } from '../lib/overlapping-saves'
 import type { ArticleDetail } from '../../shared/types'
 
 export function useArticleActions(article: ArticleDetail | undefined, articleKey: string) {
   const navigate = useNavigate()
   const { mutate: globalMutate, cache } = useSWRConfig()
 
-  const [optimisticBookmark, setOptimisticBookmark] = useState<boolean | undefined>(undefined)
+  const [optimisticBookmark, setOptimisticBookmark] = useState<string | null | undefined>(undefined)
   const [optimisticLiked, setOptimisticLiked] = useState<string | null | undefined>(undefined)
   const [archivingImages, setArchivingImages] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
 
-  const isBookmarked = optimisticBookmark !== undefined ? optimisticBookmark : !!article?.bookmarked_at
-  const isLiked = optimisticLiked !== undefined ? !!optimisticLiked : !!article?.liked_at
+  const bookmarkedAt = optimisticBookmark !== undefined ? optimisticBookmark : article?.bookmarked_at ?? null
+  const likedAt = optimisticLiked !== undefined ? optimisticLiked : article?.liked_at ?? null
+  const isBookmarked = !!bookmarkedAt
+  const isLiked = !!likedAt
+  const articleIdRef = useRef(article?.id)
+  articleIdRef.current = article?.id
 
   // Reset optimistic state when article changes
   useEffect(() => {
@@ -34,40 +39,46 @@ export function useArticleActions(article: ArticleDetail | undefined, articleKey
     }
   }, [globalMutate, cache])
 
+  /** Shows the change at once and saves it, then shows what the server has */
+  const save = useCallback(async (
+    articleId: number,
+    field: 'bookmarked_at' | 'liked_at',
+    before: string | null,
+    after: string | null,
+    setOptimistic: (value: string | null | undefined) => void,
+    request: () => Promise<unknown>,
+  ) => {
+    const write = (value: string | null, revalidate: boolean) => globalMutate(articleKey, (current: ArticleDetail | undefined) => (
+      current ? { ...current, [field]: value } : current
+    ), { revalidate })
+
+    const endSave = startSave(`${field}:${articleId}`, before, after, (saved) => {
+      // Written back here and not left to the revalidation, which fails as well without a connection.
+      // SWR has no article to write to while a saved copy is shown.
+      const inCache = cache.get(articleKey)?.data !== undefined
+      if (articleIdRef.current === articleId) setOptimistic(inCache ? undefined : saved)
+      void write(saved, true)
+    })
+    setOptimistic(after)
+    void write(after, false)
+    const succeeded = await request().then(() => true, () => false)
+    endSave(succeeded)
+    if (succeeded) revalidateLists()
+  }, [articleKey, globalMutate, cache, revalidateLists])
+
   const toggleBookmark = useCallback(async () => {
     if (!article) return
     const next = !isBookmarked
-    setOptimisticBookmark(next)
-    void globalMutate(articleKey, (current: ArticleDetail | undefined) => (
-      current ? { ...current, bookmarked_at: next ? new Date().toISOString() : null } : current
-    ), false)
-    try {
-      await apiPatch(`/api/articles/${article.id}/bookmark`, { bookmarked: next })
-      void globalMutate(articleKey)
-      revalidateLists()
-    } catch {
-      setOptimisticBookmark(undefined)
-      void globalMutate(articleKey)
-    }
-  }, [article, articleKey, isBookmarked, globalMutate, revalidateLists])
+    await save(article.id, 'bookmarked_at', bookmarkedAt, next ? new Date().toISOString() : null, setOptimisticBookmark,
+      () => apiPatch(`/api/articles/${article.id}/bookmark`, { bookmarked: next }))
+  }, [article, isBookmarked, bookmarkedAt, save])
 
   const toggleLike = useCallback(async () => {
     if (!article) return
     const next = !isLiked
-    const nextLikedAt = next ? new Date().toISOString() : null
-    setOptimisticLiked(nextLikedAt)
-    void globalMutate(articleKey, (current: ArticleDetail | undefined) => (
-      current ? { ...current, liked_at: nextLikedAt } : current
-    ), false)
-    try {
-      await apiPatch(`/api/articles/${article.id}/like`, { liked: next })
-      void globalMutate(articleKey)
-      revalidateLists()
-    } catch {
-      setOptimisticLiked(undefined)
-      void globalMutate(articleKey)
-    }
-  }, [article, articleKey, isLiked, globalMutate, revalidateLists])
+    await save(article.id, 'liked_at', likedAt, next ? new Date().toISOString() : null, setOptimisticLiked,
+      () => apiPatch(`/api/articles/${article.id}/like`, { liked: next }))
+  }, [article, isLiked, likedAt, save])
 
   const handleArchiveImages = useCallback(async () => {
     if (!article || archivingImages) return

@@ -5,7 +5,7 @@ import { SWRConfig } from 'swr'
 import { LocaleContext } from '../../lib/i18n'
 import { KeyboardNavigationProvider } from '../../contexts/keyboard-navigation-context'
 import { FetchProgressProvider, useFetchProgressContext } from '../../contexts/fetch-progress-context'
-import type { ArticleListItem } from '../../../shared/types'
+import type { ArticleDetail, ArticleListItem } from '../../../shared/types'
 
 // Unlike article-list.test.tsx, SWR and the fetch progress context are real here:
 // what is tested is how the two work together once a feed fetch ends.
@@ -15,13 +15,22 @@ const server = vi.hoisted(() => ({
   requests: [] as string[],
   /** When set, list requests wait for it */
   gate: null as Promise<void> | null,
+  /** The same for requests for one article */
+  articleGate: null as Promise<void> | null,
 }))
 
 vi.mock('../../lib/fetcher', () => ({
   authHeaders: () => ({}),
   apiPatch: vi.fn(() => Promise.resolve()),
+  apiPost: vi.fn(),
+  apiDelete: vi.fn(),
   fetcher: vi.fn(async (url: string) => {
     const { pathname, searchParams: q } = new URL(url, 'http://localhost')
+    if (pathname === '/api/articles/by-url') {
+      const found = server.articles.find(a => a.url === q.get('url'))
+      if (server.articleGate) await server.articleGate
+      return { ...found }
+    }
     if (pathname !== '/api/articles') return { feeds: [], clip_feed_id: null }
     server.requests.push(url)
     const matching = server.articles
@@ -40,7 +49,20 @@ vi.mock('../../lib/markSeenWithQueue', () => ({ markSeenOnServer: vi.fn(() => Pr
 vi.mock('../../lib/readTracker', () => ({ trackRead: vi.fn(), isReadInSession: vi.fn(() => false) }))
 vi.mock('../../hooks/use-is-touch-device', () => ({ useIsTouchDevice: () => false }))
 vi.mock('../ui/mascot', () => ({ Mascot: () => null }))
-vi.mock('./article-overlay', () => ({ ArticleOverlay: () => null }))
+// The article view opened over the list: it has the article under a key of its own, and its own button
+vi.mock('./article-overlay', async () => {
+  const { default: useSWR } = await import('swr')
+  const { useArticleActions } = await import('../../hooks/use-article-actions')
+  const { fetcher } = await import('../../lib/fetcher')
+  return {
+    ArticleOverlay: ({ articleUrl }: { articleUrl: string | null }) => {
+      const key = `/api/articles/by-url?url=${encodeURIComponent(articleUrl ?? '')}`
+      const { data } = useSWR<ArticleDetail>(articleUrl && key, fetcher)
+      const { isBookmarked, toggleBookmark } = useArticleActions(data, key)
+      return articleUrl && <button onClick={() => void toggleBookmark()}>overlay: {data ? `bookmarked ${isBookmarked}` : 'loading'}</button>
+    },
+  }
+})
 vi.mock('../feed/feed-error-banner', () => ({ FeedErrorBanner: () => null }))
 vi.mock('./article-card', () => ({
   ArticleCard: ({ article }: { article: ArticleListItem }) => <span>{article.title}{article.bookmarked_at && ' (bookmarked)'}</span>,
@@ -48,6 +70,7 @@ vi.mock('./article-card', () => ({
 
 import { createRef } from 'react'
 import { ArticleList, type ArticleListHandle } from './article-list'
+import { apiPatch } from '../../lib/fetcher'
 import { markSeenOnServer } from '../../lib/markSeenWithQueue'
 
 /** Article `id`, published `id` minutes into the day: a higher id is newer. */
@@ -161,8 +184,11 @@ describe('ArticleList after a feed fetch', () => {
     server.articles = []
     server.requests = []
     server.gate = null
+    server.articleGate = null
+    settings.articleOpenMode = 'page'
     settings.autoMarkRead = 'off'
     vi.mocked(markSeenOnServer).mockClear()
+    vi.mocked(apiPatch).mockImplementation(() => Promise.resolve())
     observed = new Map()
     vi.stubGlobal('IntersectionObserver', class {
       constructor(private callback: IntersectionObserverCallback) {}
@@ -344,6 +370,96 @@ describe('ArticleList after a feed fetch', () => {
 
     await waitFor(() => expect(shownIds()).toEqual(range(65, 6)))
     expect(screen.getByText('Article 65 (bookmarked)')).toBeTruthy()
+  })
+
+  it.each([
+    // [first save, second save, bookmarked in the end]
+    [false, null, false],
+    [false, false, false],
+    [true, false, true],
+  ])('shows what the server has when saving a bookmark fails (%s, %s), and keeps the added articles', async (first, second, expected) => {
+    const answers: ((ok: boolean) => Promise<void>)[] = []
+    vi.mocked(apiPatch).mockImplementation(() => new Promise<void>((resolve, reject) => {
+      answers.push(ok => act(async () => { if (ok) resolve(); else reject(new Error('offline')) }))
+    }))
+    server.articles = range(40, 1).map(id => article(id))
+    renderList('/feeds/1')
+    await waitFor(() => expect(shownIds()).toHaveLength(20))
+    server.articles.push(...range(65, 41).map(id => article(id)))
+    await runFetch()
+    await waitFor(() => expect(shownIds()).toEqual(range(65, 21)))
+    server.requests = []
+
+    fireEvent.keyDown(document.body, { key: 'j' })
+    fireEvent.keyDown(document.body, { key: 'b' })
+    expect(await screen.findByText('Article 65 (bookmarked)')).toBeTruthy()
+    if (second !== null) {
+      fireEvent.keyDown(document.body, { key: 'b' })
+      expect(await screen.findByText('Article 65')).toBeTruthy()
+    }
+    await answers[0](first)
+    if (second !== null) await answers[1](second)
+
+    const title = expected ? 'Article 65 (bookmarked)' : 'Article 65'
+    expect(await screen.findByText(title)).toBeTruthy()
+    // Loading the list again would drop the articles read since
+    expect(server.requests).toEqual([])
+    await scrollToEnd()
+    await scrollToEnd()
+    await waitFor(() => expect(shownIds()).toEqual(range(65, 6)))
+    expect(screen.getByText(title)).toBeTruthy()
+  })
+
+  it.each(['list', 'article'])('takes back a bookmark changed in the list and in the open article (%s first) in both when neither is saved', async (firstIn) => {
+    const fails: (() => void)[] = []
+    vi.mocked(apiPatch).mockImplementation(() => new Promise<void>((_, reject) => { fails.push(() => reject(new Error('offline'))) }))
+    settings.articleOpenMode = 'overlay'
+    server.articles = [article(1)]
+    renderList('/feeds/1')
+    await screen.findByText('Article 1')
+    fireEvent.keyDown(document.body, { key: 'j' })
+    const button = await screen.findByText('overlay: bookmarked false')
+    const taps = [() => fireEvent.keyDown(document.body, { key: 'b' }), () => fireEvent.click(button)]
+    if (firstIn === 'article') taps.reverse()
+    for (const tap of taps) await act(async () => { tap() })
+    server.articleGate = new Promise(() => {}) // no answer that would correct it
+    for (const fail of fails) await act(async () => { fail() })
+
+    expect(fails).toHaveLength(2)
+    expect(await screen.findByText('Article 1')).toBeTruthy()
+    expect(screen.getByText('overlay: bookmarked false')).toBeTruthy()
+  })
+
+  it('still loads the open article when it is bookmarked from the list before it arrived', async () => {
+    let arrive!: () => void
+    server.articleGate = new Promise(resolve => { arrive = resolve })
+    settings.articleOpenMode = 'overlay'
+    server.articles = [article(1)]
+    vi.mocked(apiPatch).mockImplementation(async () => { server.articles = [article(1, { bookmarked_at: '2026-01-02' })] })
+    renderList('/feeds/1')
+    await screen.findByText('Article 1')
+    fireEvent.keyDown(document.body, { key: 'j' })
+    await screen.findByText('overlay: loading')
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'b' }) })
+    await act(async () => { arrive() })
+    expect(await screen.findByText('overlay: bookmarked true')).toBeTruthy()
+  })
+
+  it('takes back a failed bookmark in the list it was set in, when another one is open by then', async () => {
+    let fail!: () => void
+    vi.mocked(apiPatch).mockImplementation(() => new Promise<void>((_, reject) => { fail = () => reject(new Error('offline')) }))
+    server.articles = [article(1), article(2, { feed_id: 2 })]
+    renderList('/feeds/1')
+    await screen.findByText('Article 1')
+    fireEvent.keyDown(document.body, { key: 'j' })
+    fireEvent.keyDown(document.body, { key: 'b' })
+    await screen.findByText('Article 1 (bookmarked)')
+    await click('open feed 2')
+    await screen.findByText('Article 2')
+    await act(async () => { fail() })
+
+    await click('open feed 1')
+    expect(await screen.findByText('Article 1')).toBeTruthy()
   })
 
   it('does not reload bookmarks, which a fetch adds nothing to', async () => {

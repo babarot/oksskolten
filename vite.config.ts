@@ -3,6 +3,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
+import { runtimeCaching } from './src/lib/service-worker-caching'
 
 /**
  * Vite plugin that redirects module imports to their .demo counterparts.
@@ -102,48 +103,7 @@ export default defineConfig(({ mode }) => {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//],
-          runtimeCaching: [
-            {
-              urlPattern: /google\.com\/s2\/favicons/,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'favicons',
-                expiration: { maxEntries: 200, maxAgeSeconds: 2592000 },
-              },
-            },
-            {
-              urlPattern: /\/api\/articles\/by-url/,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'article-detail',
-                expiration: { maxEntries: 200, maxAgeSeconds: 604800 },
-              },
-            },
-            {
-              urlPattern: ({ url }) =>
-                url.pathname.startsWith('/api/')
-                && url.pathname !== '/api/health'
-                && url.pathname !== '/api/me'
-                && url.pathname !== '/api/login'
-                && url.pathname !== '/api/logout'
-                && !url.pathname.startsWith('/api/auth/')
-                && !url.pathname.startsWith('/api/oauth/'),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'api',
-                expiration: { maxEntries: 100, maxAgeSeconds: 86400 },
-                networkTimeoutSeconds: 5,
-              },
-            },
-            {
-              urlPattern: /\.(png|jpg|jpeg|webp|gif)$/,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'images',
-                expiration: { maxEntries: 100, maxAgeSeconds: 2592000 },
-              },
-            },
-          ],
+          runtimeCaching,
         },
       }),
     ],

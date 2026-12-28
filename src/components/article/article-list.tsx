@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef, useMemo } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import useSWR from 'swr'
-import useSWRInfinite from 'swr/infinite'
+import useSWRInfinite, { unstable_serialize } from 'swr/infinite'
 import { useSWRConfig } from 'swr'
 import { fetcher } from '../../lib/fetcher'
 import { markSeenOnServer } from '../../lib/markSeenWithQueue'
 import { useI18n } from '../../lib/i18n'
+import { startSave } from '../../lib/overlapping-saves'
 import { trackRead } from '../../lib/readTracker'
 import { useIsTouchDevice } from '../../hooks/use-is-touch-device'
 import { useClipFeedId } from '../../hooks/use-clip-feed-id'
@@ -119,6 +120,19 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
     void mutate(pages, { revalidate: false })
   }
 
+  // Can be called after the user has moved on to another list, so it writes to the list it was made for
+  // by key, and to what is cached by then
+  const setBookmarkedAt = (articleId: number, value: string | null) => {
+    const update = (page: ArticlesResponse): ArticlesResponse => ({
+      ...page,
+      articles: page.articles.map(a => a.id === articleId ? { ...a, bookmarked_at: value } : a),
+    })
+    data?.forEach((_, i) => {
+      void globalMutate(getPageKey(i), (page: ArticlesResponse | undefined) => page && update(page), { revalidate: false })
+    })
+    void globalMutate(unstable_serialize(getKey), (pages: ArticlesResponse[] | undefined) => pages?.map(update), { revalidate: false })
+  }
+
   // Articles added at the top push the rest into later pages, so a page loaded after that repeats some
   const articles = useMemo(() => {
     const byId = new Map<number, ArticleListItem>()
@@ -219,36 +233,27 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
       const article = articleMap.get(id)
       if (!article) return
       const next = !article.bookmarked_at
-      // Optimistic update on the list's SWR cache
-      if (data) {
-        setPages(data.map(page => ({
-          ...page,
-          articles: page.articles.map(a =>
-            String(a.id) === id
-              ? { ...a, bookmarked_at: next ? new Date().toISOString() : null }
-              : a
-          ),
-        })))
-      }
-      // Also update the by-url cache so an open overlay (article-detail) reflects
-      // the change immediately. ArticleDetail keys its SWR off the article URL,
-      // which is a separate cache from the list and would otherwise stay stale.
+      const bookmarkedAt = next ? new Date().toISOString() : null
+      // The open overlay (article-detail) has the article under a key of its own
       const byUrlKey = `/api/articles/by-url?url=${encodeURIComponent(article.url)}`
-      void globalMutate(
+      const setByUrl = (value: string | null, revalidate: boolean) => globalMutate(
         byUrlKey,
-        (curr: { bookmarked_at: string | null } | undefined) =>
-          curr ? { ...curr, bookmarked_at: next ? new Date().toISOString() : null } : curr,
-        { revalidate: false },
+        (curr: { bookmarked_at: string | null } | undefined) => curr ? { ...curr, bookmarked_at: value } : curr,
+        { revalidate },
       )
-      apiPatch(`/api/articles/${article.id}/bookmark`, { bookmarked: next })
+      const endSave = startSave(`bookmarked_at:${article.id}`, article.bookmarked_at, bookmarkedAt, (saved) => {
+        setBookmarkedAt(article.id, saved)
+        // With a request, since the write below makes SWR drop the one an opening article is waiting for
+        void setByUrl(saved, true)
+      })
+      setBookmarkedAt(article.id, bookmarkedAt)
+      void setByUrl(bookmarkedAt, false)
+      void apiPatch(`/api/articles/${article.id}/bookmark`, { bookmarked: next })
         .then(() => {
           void globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/feeds'))
-        })
-        .catch(() => {
-          // Roll back on failure
-          void mutate()
-          void globalMutate(byUrlKey)
-        })
+          return true
+        }, () => false)
+        .then(endSave)
     },
     onOpenExternal: (id) => {
       const article = articleMap.get(id)

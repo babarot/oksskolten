@@ -522,11 +522,43 @@ describe('ArticleDetail translation display', () => {
     expect(screen.getByText('Translated body')).toBeTruthy()
   })
 
+  const translatedArticleResponse = (full_text_translated: string | null, translated_lang: string | null) => new Response(
+    JSON.stringify({ ...article, full_text_translated, translated_lang }), { headers: { 'Content-Type': 'application/json' } },
+  )
+
+  // Another device can translate the article again in between. Two effects used to write the two texts
+  // back in turn, without end, when the answer came at once.
+  it.each([
+    ['another text', 'Other text', 'zh', 'Other text'],
+    ['a text in another language', 'Other text', 'ja', 'Original body'],
+    ['no translation', null, null, 'Original body'],
+  ])('settles on what the server has when the article fetched after translating has %s', async (_name, text, lang, expected) => {
+    serverTranslatesInto('zh')
+    const articleRequests = () => fetchMock.mock.calls.filter(([url]) => url === articleKey).length
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (input !== articleKey) throw new Error('offline')
+      return translatedArticleResponse(text, lang)
+    })
+    try {
+      renderArticle({ settings: { target: null, language: 'ja' } })
+      fireEvent.click(screen.getByRole('button', { name: '翻訳' }))
+      await waitFor(() => expect(articleRequests()).toBeGreaterThan(0))
+      // Not in act(), which would run the effects in another order than a browser does
+      await new Promise(resolve => setTimeout(resolve, 100))
+
+      expect(screen.getByText(expected)).toBeTruthy()
+      expect(articleRequests()).toBe(1)
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
   it('fetches the settings again, once, when the server translated into another language than they say', async () => {
     serverTranslatesInto('zh')
     const requested: string[] = []
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
+      if (url === articleKey) return translatedArticleResponse('Translated body', 'zh')
       requested.push(url)
       const data = settingsData({ target: 'zh', language: 'ja' })
       return new Response(JSON.stringify(data[url as keyof typeof data]), { headers: { 'Content-Type': 'application/json' } })
@@ -549,12 +581,13 @@ describe('ArticleDetail translation display', () => {
     const old = settingsData({ target: null, language: 'ja' })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/settings/preferences') throw new Error('offline')
+      if (String(input) === articleKey) return translatedArticleResponse('Translated body', 'zh')
       return new Response(JSON.stringify(old['/api/settings/profile']), { headers: { 'Content-Type': 'application/json' } })
     })
     try {
       renderArticle({ settings: { target: null, language: 'ja' } })
       await translate()
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
 
       expect(screen.getByText('Translated body')).toBeTruthy()

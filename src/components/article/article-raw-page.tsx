@@ -1,16 +1,11 @@
-import useSWR from 'swr'
-import { fetcher } from '../../lib/fetcher'
-import type { Article } from '../../../shared/types'
+import { useArticleByUrl } from '../../hooks/use-article-by-url'
 
 interface ArticleRawPageProps {
   articleUrl: string
 }
 
 export function ArticleRawPage({ articleUrl }: ArticleRawPageProps) {
-  const { data: article } = useSWR<Pick<Article, 'full_text'>>(
-    `/api/articles/by-url?url=${encodeURIComponent(articleUrl)}`,
-    fetcher,
-  )
+  const { article } = useArticleByUrl(`/api/articles/by-url?url=${encodeURIComponent(articleUrl)}`)
 
   if (!article) return null
 

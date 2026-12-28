@@ -206,11 +206,11 @@ Progressive Web App support via `vite-plugin-pwa`.
 | Display mode | `standalone` |
 | Start URL | `/inbox` |
 | Cache strategy (Favicon) | CacheFirst (30 days) |
-| Cache strategy (Article detail API) | StaleWhileRevalidate (7 days) |
+| Cache strategy (Article detail API) | The service worker saves each article the server returns (7 days) but never answers with a saved one. The page shows the saved article until the server answers, and when it cannot be reached ([ADR-009](../adr/009-a-saved-article-is-never-the-answer-to-a-request.md)) |
 | Cache strategy (General API) | NetworkFirst (24 hours, 5s timeout) |
 | Cache strategy (Images) | CacheFirst (30 days) |
 | Offline queue | Accumulates unsynced read IDs in IndexedDB (`reader-offline` DB) and batch-syncs via `POST /api/articles/batch-seen` when back online |
-| Update notification | When a new service worker is available, a persistent toast ("New version available") with a reload button is displayed via `sonner`. Clicking reload activates the new worker and refreshes the page |
+| Update | A new service worker takes over as soon as it is installed, and the page reloads by itself. No notification is shown |
 
 ### Custom Theme Import
 
