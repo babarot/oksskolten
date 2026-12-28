@@ -50,4 +50,19 @@ describe('demo translation language', () => {
 
     expect((await translate()).translated_lang).toBe('ja')
   })
+
+  it('tells the language of a new translation', async () => {
+    await api.demoApiPatch('/api/settings/preferences', { 'translate.target_lang': 'ja' })
+    const { translated_lang } = await api.demoStreamPost(`/api/articles/${seedArticle.id}/translate?stream=1`, () => {})
+    expect(translated_lang).toBe('ja')
+  })
+
+  it('always has a language, so that the app does not save one', async () => {
+    localStorage.clear()
+    expect(await api.demoFetcher('/api/settings/profile')).toMatchObject({ language: 'en' })
+  })
+
+  it('returns the language with the saved profile', async () => {
+    expect(await api.demoApiPatch('/api/settings/profile', { account_name: 'A' })).toMatchObject({ language: 'en' })
+  })
 })

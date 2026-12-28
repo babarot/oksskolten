@@ -305,7 +305,7 @@ export async function demoApiPatch(url: string, body: unknown): Promise<unknown>
     const patch = asBody<Record<string, unknown>>(body)
     if (patch.account_name != null) demoProfileCustomName = patch.account_name as string
     if (patch.avatar_seed !== undefined) demoProfileAvatarSeed = patch.avatar_seed as string | null
-    return { account_name: demoProfileCustomName ?? dt('demo.defaultUser'), avatar_seed: demoProfileAvatarSeed }
+    return { language: getLocale(), account_name: demoProfileCustomName ?? dt('demo.defaultUser'), avatar_seed: demoProfileAvatarSeed }
   }
 
   // /api/settings/preferences
@@ -342,7 +342,7 @@ export async function demoApiDelete(url: string): Promise<unknown> {
 export async function demoStreamPost(
   url: string,
   onDelta: (text: string) => void,
-): Promise<{ usage: { input_tokens: number; output_tokens: number; billing_mode?: 'anthropic' | 'gemini' | 'openai' | 'claude-code' | 'google-translate'; model?: string } }> {
+): Promise<{ usage: { input_tokens: number; output_tokens: number; billing_mode?: 'anthropic' | 'gemini' | 'openai' | 'claude-code' | 'google-translate'; model?: string }; translated_lang?: string }> {
   let text: string
   let inputTokens: number
   if (url.includes('summarize')) {
@@ -358,7 +358,10 @@ export async function demoStreamPost(
     // Simulate translation API latency (0.5–1.5s) then return all at once
     await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 1000))
     onDelta(text)
-    return { usage: { input_tokens: inputTokens, output_tokens: text.length, billing_mode: 'anthropic', model: 'demo' } }
+    return {
+      usage: { input_tokens: inputTokens, output_tokens: text.length, billing_mode: 'anthropic', model: 'demo' },
+      translated_lang: demoStore.getTranslatedLang(),
+    }
   }
   await streamText(text, onDelta)
   return { usage: { input_tokens: inputTokens, output_tokens: text.length, billing_mode: 'anthropic', model: 'demo' } }

@@ -19,6 +19,15 @@ const LANGUAGE_NAMES: Record<string, string> = {
 export const DEFAULT_LANGUAGE = 'en'
 
 /**
+ * The language articles are translated into, from the `translate.target_lang` and `general.language`
+ * settings. The server and the article page must both use this one, or the page hides translations
+ * that the server just made.
+ */
+export function resolveTranslateTargetLang(targetLang: string | null | undefined, language: string | null | undefined): string {
+  return targetLang || language || DEFAULT_LANGUAGE
+}
+
+/**
  * Resolve the English language name for a locale code.
  * Falls back to the code itself if not in the map (e.g. 'ar' → 'ar').
  */

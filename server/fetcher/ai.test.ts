@@ -4,11 +4,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // Hoisted mocks
 // ---------------------------------------------------------------------------
 
-const { mockGetSetting, mockCreateMessage, mockStreamMessage, mockRequireKey } = vi.hoisted(() => ({
+const { mockGetSetting, mockCreateMessage, mockStreamMessage, mockRequireKey, mockTranslateService } = vi.hoisted(() => ({
   mockGetSetting: vi.fn(),
   mockCreateMessage: vi.fn(),
   mockStreamMessage: vi.fn(),
   mockRequireKey: vi.fn(),
+  mockTranslateService: vi.fn(),
+}))
+
+vi.mock('../providers/translate/google-translate.js', () => ({
+  googleTranslate: (...args: unknown[]) => mockTranslateService('google-translate', ...args),
+}))
+
+vi.mock('../providers/translate/deepl.js', () => ({
+  deeplTranslate: (...args: unknown[]) => mockTranslateService('deepl', ...args),
 }))
 
 vi.mock('../db.js', () => ({
@@ -212,6 +221,16 @@ describe('streamSummarizeArticle', () => {
 // translateArticle
 // ---------------------------------------------------------------------------
 describe('translateArticle', () => {
+  it.each(['google-translate', 'deepl'])('passes the given language to %s, whatever the settings say now', async (provider) => {
+    mockGetSetting.mockImplementation((key: string) => key === 'translate.provider' ? provider : key === 'translate.target_lang' ? 'zh' : null)
+    mockTranslateService.mockResolvedValue({ translatedText: 'ok', characters: 4, monthlyChars: 4 })
+
+    await translateArticle('text', 'ja')
+    await streamTranslateArticle('text', 'ja', vi.fn())
+
+    expect(mockTranslateService.mock.calls).toEqual([[provider, 'text', 'ja'], [provider, 'text', 'ja']])
+  })
+
   it('returns fullTextTranslated with token usage', async () => {
     mockCreateMessage.mockResolvedValue({
       text: '翻訳されたテキスト',
@@ -219,7 +238,7 @@ describe('translateArticle', () => {
       outputTokens: 180,
     })
 
-    const result = await translateArticle('English article text')
+    const result = await translateArticle('English article text', 'ja')
 
     expect(result.fullTextTranslated).toBe('翻訳されたテキスト')
     expect(result.inputTokens).toBe(200)
@@ -229,16 +248,16 @@ describe('translateArticle', () => {
 
   it('passes article text in translate prompt', async () => {
     mockCreateMessage.mockResolvedValue({ text: 'ok', inputTokens: 0, outputTokens: 0 })
-    await translateArticle('Content to translate')
+    await translateArticle('Content to translate', 'ja')
 
     const params = mockCreateMessage.mock.calls[0][0]
     expect(params.messages[0].content).toContain('Content to translate')
-    expect(params.messages[0].content).toContain('Translate the following article into English')
+    expect(params.messages[0].content).toContain('Translate the following article into Japanese')
   })
 
   it('sets maxTokens to 16384 for translate', async () => {
     mockCreateMessage.mockResolvedValue({ text: 'ok', inputTokens: 0, outputTokens: 0 })
-    await translateArticle('text')
+    await translateArticle('text', 'ja')
 
     const params = mockCreateMessage.mock.calls[0][0]
     expect(params.maxTokens).toBe(16384)
@@ -250,7 +269,7 @@ describe('translateArticle', () => {
       return null
     })
     mockCreateMessage.mockResolvedValue({ text: 'ok', inputTokens: 0, outputTokens: 0 })
-    await translateArticle('text')
+    await translateArticle('text', 'ja')
 
     const params = mockCreateMessage.mock.calls[0][0]
     expect(params.maxTokens).toBe(4096)
@@ -262,7 +281,7 @@ describe('translateArticle', () => {
       return null
     })
     mockCreateMessage.mockResolvedValue({ text: 'ok', inputTokens: 0, outputTokens: 0 })
-    const result = await translateArticle('text')
+    const result = await translateArticle('text', 'ja')
     expect(result.model).toBe('gpt-4.1')
   })
 })
@@ -275,7 +294,7 @@ describe('streamTranslateArticle', () => {
     mockStreamMessage.mockResolvedValue({ text: 'ストリーム翻訳', inputTokens: 15, outputTokens: 12 })
 
     const deltas: string[] = []
-    const result = await streamTranslateArticle('text', (d) => deltas.push(d))
+    const result = await streamTranslateArticle('text', 'ja', (d) => deltas.push(d))
 
     expect(result.fullTextTranslated).toBe('ストリーム翻訳')
     expect(mockStreamMessage).toHaveBeenCalled()

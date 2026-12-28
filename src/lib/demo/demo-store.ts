@@ -3,6 +3,7 @@ import seedArticles from './seed/articles.json'
 import seedConversationsEn from './seed/en/conversations.json'
 import seedConversationsJa from './seed/ja/conversations.json'
 import { getLocale, dt } from './i18n'
+import { resolveTranslateTargetLang } from '../../../shared/lang'
 import type { FeedWithCounts, ArticleListItem, ArticleDetail, Category } from '../../../shared/types'
 
 type DemoLocale = ReturnType<typeof getLocale>
@@ -202,7 +203,7 @@ function toArticleDetail(a: SeedArticle): ArticleDetail {
     ...toArticleListItem(a),
     full_text: a.full_text,
     full_text_translated: translatedIds.has(a.id) ? (a.full_text_translated ?? null) : null,
-    translated_lang: translatedIds.has(a.id) ? (translateTargetLang || getLocale()) : null,
+    translated_lang: translatedIds.has(a.id) ? resolveTranslateTargetLang(translateTargetLang, getLocale()) : null,
     images_archived_at: null,
     feed_type: feeds.find(f => f.id === a.feed_id)?.type ?? 'rss',
     imageArchivingEnabled: false,
@@ -517,6 +518,11 @@ export const demoStore = {
   /** Mark an article as translated so full_text_translated becomes searchable. */
   markTranslated(id: number) {
     translatedIds.add(id)
+  },
+
+  /** The language that new translations are marked with */
+  getTranslatedLang(): string {
+    return resolveTranslateTargetLang(translateTargetLang, getLocale())
   },
 
   getTranslateTargetLang(): string | null {

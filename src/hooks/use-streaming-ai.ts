@@ -7,7 +7,7 @@ import type { useMetrics } from './use-metrics'
 interface StreamingAIOptions {
   /** Build the API endpoint URL from the article id */
   endpoint: (articleId: number) => string
-  /** Called with the final streamed text + raw usage on success */
+  /** Called with the final streamed text + raw usage (and the language of a translation) on success */
   onComplete?: (text: string, usage: Record<string, unknown>) => void
   /** Close unclosed markdown bold markers in streaming preview */
   fixUnclosedBold?: boolean
@@ -31,7 +31,7 @@ export function useStreamingAI(
     const startTime = Date.now()
 
     try {
-      const { usage } = await streamPost(
+      const { usage, translated_lang } = await streamPost(
         options.endpoint(articleId),
         (delta) => setStreamingText(prev => prev + delta),
       )
@@ -40,7 +40,7 @@ export function useStreamingAI(
 
       // Capture the final accumulated text
       setStreamingText(prev => {
-        options.onComplete?.(prev, { ...usage, time: elapsed })
+        options.onComplete?.(prev, { ...usage, translated_lang, time: elapsed })
         return prev
       })
 

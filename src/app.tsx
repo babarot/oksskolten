@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import useSWR, { SWRConfig } from 'swr'
 import { useSettings, type Settings } from './hooks/use-settings'
 import { fetcher } from './lib/fetcher'
-import { LocaleContext, APP_NAME, type Locale, useI18n } from './lib/i18n'
+import { LocaleContext, APP_NAME, type Locale, useI18n, localeFromUrl, resolveLocale } from './lib/i18n'
+import { useSaveInitialLanguage } from './hooks/use-save-initial-language'
 import { MD_BREAKPOINT } from './lib/breakpoints'
 import { useIsTouchDevice } from './hooks/use-is-touch-device'
 import { saveScrollPosition, restoreScrollPosition } from './hooks/use-scroll-restoration'
@@ -50,16 +51,13 @@ function AppLayout() {
   const { data: profile } = useSWR<{ language: string | null }>('/api/settings/profile', fetcher)
 
   // Query parameter ?lang=ja|en|zh takes highest priority (useful for demo sharing links)
-  const langFromUrl = useMemo(() => {
-    const p = new URLSearchParams(window.location.search).get('lang')
-    return p === 'ja' || p === 'en' || p === 'zh' ? p : null
-  }, [])
+  const langFromUrl = useMemo(localeFromUrl, [])
 
   const [locale, setLocaleState] = useState<Locale>(() => {
-    if (langFromUrl) return langFromUrl
-    const cached = localStorage.getItem('locale')
-    if (cached === 'ja' || cached === 'en' || cached === 'zh') return cached
-    return navigator.language.startsWith('ja') ? 'ja' : navigator.language.startsWith('zh') ? 'zh' : 'en'
+    if (!langFromUrl) return resolveLocale()
+    // Kept before any request goes out: the demo answers the first ones in this language
+    localStorage.setItem('locale', langFromUrl)
+    return langFromUrl
   })
 
   const setLocale = useCallback((l: Locale) => {
@@ -68,11 +66,8 @@ function AppLayout() {
   }, [])
 
   useEffect(() => {
-    // When ?lang= is present, persist it and skip profile override
-    if (langFromUrl) {
-      localStorage.setItem('locale', langFromUrl)
-      return
-    }
+    // When ?lang= is present, skip profile override
+    if (langFromUrl) return
     // Only apply profile language as initial fallback — if localStorage already
     // has a valid locale the user explicitly chose, respect it.
     const cached = localStorage.getItem('locale')
@@ -465,6 +460,12 @@ function AnimatedRoutes() {
   )
 }
 
+/** Rendered once per page load and only when signed in, unlike AppLayout, which is mounted again on navigation */
+function SaveInitialLanguage() {
+  useSaveInitialLanguage()
+  return null
+}
+
 export default function App() {
   return (
     <SWRConfig value={{
@@ -478,6 +479,7 @@ export default function App() {
       <BrowserRouter>
         <ErrorBoundary>
           <AuthShell>
+            <SaveInitialLanguage />
             <AnimatedRoutes />
           </AuthShell>
         </ErrorBoundary>

@@ -29,7 +29,7 @@ export const apiDelete = (url: string) => request(url, 'DELETE')
 export async function streamPost(
   url: string,
   onDelta: (text: string) => void,
-): Promise<{ usage: { input_tokens: number; output_tokens: number; billing_mode?: 'anthropic' | 'gemini' | 'openai' | 'claude-code' | 'google-translate'; model?: string; monthly_chars?: number } }> {
+): Promise<{ usage: { input_tokens: number; output_tokens: number; billing_mode?: 'anthropic' | 'gemini' | 'openai' | 'claude-code' | 'google-translate'; model?: string; monthly_chars?: number }; translated_lang?: string }> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -43,12 +43,14 @@ export async function streamPost(
   if (!contentType.includes('text/event-stream')) {
     const data = await res.json()
     onDelta(data.text)
-    return { usage: { input_tokens: 0, output_tokens: 0 } }
+    return { usage: { input_tokens: 0, output_tokens: 0 }, translated_lang: data.translated_lang }
   }
 
   // SSE streaming response
-  type StreamPayload = { type: string; text?: string; error?: string; usage?: typeof usage }
+  type StreamPayload = { type: string; text?: string; error?: string; usage?: typeof usage; translated_lang?: string }
   let usage: { input_tokens: number; output_tokens: number; billing_mode?: 'anthropic' | 'gemini' | 'openai' | 'claude-code' | 'google-translate'; model?: string; monthly_chars?: number } = { input_tokens: 0, output_tokens: 0 }
+
+  let translated_lang: string | undefined
 
   await parseSSEStream<StreamPayload>(res, (payload) => {
     if (payload.type === 'delta') {
@@ -57,10 +59,11 @@ export async function streamPost(
       throw new ApiError((payload.error as string) || 'Unknown error', 0, {})
     } else if (payload.type === 'done') {
       usage = payload.usage as typeof usage
+      translated_lang = payload.translated_lang
     }
   })
 
-  return { usage }
+  return { usage, translated_lang }
 }
 
 export interface OpmlPreviewFeed {

@@ -17,6 +17,7 @@ import { useChatInline, ChatInlinePanel } from '../chat/chat-inline'
 import { useMetrics } from '../../hooks/use-metrics'
 import { useSummarize } from '../../hooks/use-summarize'
 import { useTranslate } from '../../hooks/use-translate'
+import { useTranslateTargetLang } from '../../hooks/use-translate-target-lang'
 import { formatDetailDate } from '../../lib/dateFormat'
 import { useAppLayout } from '../../app'
 import { Skeleton } from '../ui/skeleton'
@@ -35,14 +36,14 @@ interface ArticleDetailProps {
 }
 
 export function ArticleDetail({ articleUrl, enableZapNavigation = false }: ArticleDetailProps) {
-  const { settings: { internalLinks, chatPosition, translateTargetLang } } = useAppLayout()
+  const { settings: { internalLinks, chatPosition } } = useAppLayout()
   const navigate = useNavigate()
   const { t, tError, isKeyNotSetError, locale } = useI18n()
   const articleKey = `/api/articles/by-url?url=${encodeURIComponent(articleUrl)}`
   const { data: article, error, mutate } = useSWR<ArticleDetailData>(articleKey, fetcher)
   const { mutate: globalMutate } = useSWRConfig()
 
-  const targetLang = translateTargetLang || locale
+  const { targetLang, reportTranslatedLang } = useTranslateTargetLang()
   const isUserLang = article?.lang === targetLang
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null)
 
@@ -56,7 +57,7 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
     article ? { id: article.id, full_text_translated: isTranslationCurrent ? article.full_text_translated : null } : undefined,
     [article, isTranslationCurrent],
   )
-  const { viewMode, setViewMode, translating, translatingText, fullTextTranslated, handleTranslate, translatingHtml, error: translateError } = useTranslate(translateInput, metrics, targetLang)
+  const { viewMode, setViewMode, translating, translatingText, fullTextTranslated, newTranslationLang, handleTranslate, translatingHtml, error: translateError } = useTranslate(translateInput, metrics, targetLang, reportTranslatedLang)
   const {
     isBookmarked, isLiked, archivingImages, deleteConfirmOpen, setDeleteConfirmOpen,
     toggleBookmark, toggleLike, handleArchiveImages, handleDelete,
@@ -73,7 +74,7 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
   // Sync translation/summary back into SWR cache so it persists across navigations
   useEffect(() => {
     if (fullTextTranslated && article && article.full_text_translated !== fullTextTranslated) {
-      void mutate({ ...article, full_text_translated: fullTextTranslated, translated_lang: targetLang }, false)
+      void mutate({ ...article, full_text_translated: fullTextTranslated, translated_lang: newTranslationLang ?? targetLang }, false)
     }
   }, [fullTextTranslated]) // eslint-disable-line react-hooks/exhaustive-deps -- only sync when translated text changes; article/mutate are refs to current data
 

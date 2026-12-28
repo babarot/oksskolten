@@ -13,9 +13,14 @@ export function useTranslate(
   article: Pick<Article, 'id' | 'full_text_translated'> | undefined,
   metrics: ReturnType<typeof useMetrics>,
   targetLang: string,
+  /** Called with the language the server translated into */
+  onTranslated?: (lang: string) => void,
 ) {
   const [selectedMode, setSelectedMode] = useState<ViewMode>('original')
   const [fullTextTranslated, setFullTextTranslated] = useState<string | null>(null)
+  // The language of the translation made here, from the response: the target language known to the page
+  // can be out of date
+  const [newTranslationLang, setNewTranslationLang] = useState<string | null>(null)
   // The translation can go away after it was selected: the caller drops it as stale once the settings
   // arrive with another target language. Show the original then, not an empty body.
   const viewMode: ViewMode = fullTextTranslated ? selectedMode : 'original'
@@ -32,7 +37,10 @@ export function useTranslate(
       const isNewArticle = initializedRef.current?.id !== article.id
       const isNewTargetLang = initializedRef.current?.targetLang !== targetLang
       initializedRef.current = { id: article.id, targetLang }
-      if (isNewArticle) chosenByReaderRef.current = false
+      if (isNewArticle) {
+        chosenByReaderRef.current = false
+        setNewTranslationLang(null)
+      }
       if (isNewArticle || (isNewTargetLang && !chosenByReaderRef.current)) {
         setSelectedMode(article.full_text_translated ? 'translated' : 'original')
       }
@@ -46,16 +54,23 @@ export function useTranslate(
 
   const options = useMemo(() => ({
     ...STREAMING_OPTIONS,
-    onComplete: (text: string) => {
+    onComplete: (text: string, { translated_lang: lang }: Record<string, unknown>) => {
       setFullTextTranslated(text)
+      // Asking for a translation is a choice too: the target language can change right after, when the
+      // server translated into another language than this page expected
+      chosenByReaderRef.current = true
       setSelectedMode('translated')
+      if (typeof lang === 'string') {
+        setNewTranslationLang(lang)
+        onTranslated?.(lang)
+      }
     },
-  }), [])
+  }), [onTranslated])
 
   const { processing: translating, streamingText: translatingText, streamingHtml: translatingHtml, error, run } =
     useStreamingAI(article?.id, metrics, options)
 
   const handleTranslate = useCallback(() => run(), [run])
 
-  return { viewMode, setViewMode, translating, translatingText, fullTextTranslated, handleTranslate, translatingHtml, error }
+  return { viewMode, setViewMode, translating, translatingText, fullTextTranslated, newTranslationLang, handleTranslate, translatingHtml, error }
 }

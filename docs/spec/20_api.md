@@ -558,6 +558,8 @@ Batch response (without `stream` parameter):
 
 Translates the article into the target language: the `translate.target_lang` setting, or `general.language` when it is not set, or the default language when neither is. Returns the cached translation if `full_text_translated` exists and `translated_lang` matches the target language. If the target language changes, stale translations are treated as absent and re-translated on next request.
 
+Every successful response has `translated_lang`, the language of the returned translation: next to `text` in JSON, and in the `done` event when streaming. The target language is read once when the request starts, so a setting changed meanwhile does not affect it.
+
 Returns `400` if `full_text` is NULL. Returns `400` if the article is already in the target language.
 
 Query parameter `stream=1` for SSE streaming response (same format as summarize, with `TRANSLATION_FAILED` as the error). With Google Translate and DeepL, the whole translation arrives in one `delta` event, and `usage` also has `monthly_chars`.
@@ -853,7 +855,9 @@ If `account_name` is not set, the auth email address is saved as the initial val
 { "account_name": "My Name", "avatar_seed": "xyz", "language": "ja" }
 ```
 
-`language` must be `"ja"`, `"en"` or `"zh"`.
+`language` must be `"ja"`, `"en"` or `"zh"`. It is saved as `general.language`: the language of summaries, the default language of chat answers, and the translation language when `translate.target_lang` is not set. A browser that has kept no locale of its own also uses it for the UI.
+
+`initial_language` takes the same values and is saved as `language` only when none is set; otherwise it is ignored. The response has the language in effect either way. The web UI sends it on the first page load of an installation where no language was chosen, except on a page opened with `?lang=`.
 
 **GET /api/settings/preferences** — Get display preferences
 

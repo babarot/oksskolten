@@ -16,10 +16,15 @@ import { getMonthlyUsage } from '../providers/translate/google-translate.js'
 import { getDeeplMonthlyUsage } from '../providers/translate/deepl.js'
 import { parseOrBadRequest } from '../lib/validation.js'
 
+const Language = z.enum(['ja', 'en', 'zh'], { error: 'language must be "ja", "en", or "zh"' })
+
 const ProfileBody = z.object({
   account_name: z.string().optional(),
   avatar_seed: z.string().nullable().optional(),
-  language: z.enum(['ja', 'en', 'zh'], { error: 'language must be "ja", "en", or "zh"' }).optional(),
+  language: Language.optional(),
+  // Saved as the language only when there is none yet. Decided here, not in the browser: another tab
+  // or device may have saved one since the browser read the profile.
+  initial_language: Language.optional(),
 })
 
 const ProviderParams = z.object({ provider: z.string() })
@@ -138,7 +143,7 @@ export async function settingsRoutes(api: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const body = parseOrBadRequest(ProfileBody, request.body, reply)
       if (!body) return
-      if (body.account_name === undefined && body.avatar_seed === undefined && body.language === undefined) {
+      if (body.account_name === undefined && body.avatar_seed === undefined && body.language === undefined && body.initial_language === undefined) {
         reply.status(400).send({ error: 'No fields to update' })
         return
       }
@@ -155,6 +160,9 @@ export async function settingsRoutes(api: FastifyInstance): Promise<void> {
       }
       if (body.language !== undefined) {
         upsertSetting('general.language', body.language)
+      }
+      if (body.initial_language !== undefined && !getSetting('general.language')) {
+        upsertSetting('general.language', body.initial_language)
       }
       const accountName = getSetting('profile.account_name')!
       const avatarSeed = getSetting('profile.avatar_seed') || null

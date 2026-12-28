@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupTestDb } from '../__tests__/helpers/testDb.js'
 import { buildApp } from '../__tests__/helpers/buildApp.js'
-import { createFeed, createCategory, insertArticle, markArticleSeen } from '../db.js'
+import { createFeed, createCategory, insertArticle, markArticleSeen, getArticleById, upsertSetting } from '../db.js'
 import type { FastifyInstance } from 'fastify'
 
 // ---------------------------------------------------------------------------
@@ -149,6 +149,34 @@ describe('POST /api/articles/:id/summarize?stream=1', () => {
 // ---------------------------------------------------------------------------
 
 describe('POST /api/articles/:id/translate', () => {
+  it('tells the language of the translation, new or cached', async () => {
+    upsertSetting('translate.target_lang', 'zh')
+    const feed = seedFeed()
+    const artId = seedArticle(feed.id, { full_text: 'English text', lang: 'en' })
+    const translate = () => app.inject({ method: 'POST', url: `/api/articles/${artId}/translate`, headers: json, payload: {} })
+
+    expect((await translate()).json().translated_lang).toBe('zh')
+    expect((await translate()).json()).toMatchObject({ cached: true, translated_lang: 'zh' })
+  })
+
+  it('uses one target language for the whole request when the setting changes meanwhile', async () => {
+    upsertSetting('translate.target_lang', 'ja')
+    const feed = seedFeed()
+    const artId = seedArticle(feed.id, { full_text: 'English text', lang: 'en' })
+    mockStreamTranslate.mockImplementation(async (_text: string, _targetLang: string, onDelta: (d: string) => void) => {
+      upsertSetting('translate.target_lang', 'zh')
+      onDelta('Japanese translation')
+      return { fullTextTranslated: 'Japanese translation', inputTokens: 1, outputTokens: 1, billingMode: 'anthropic', model: 'm' }
+    })
+
+    const res = await app.inject({ method: 'POST', url: `/api/articles/${artId}/translate?stream=1`, headers: json, payload: {} })
+
+    expect(mockStreamTranslate.mock.calls[0][1]).toBe('ja')
+    const done = res.body.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6))).find(e => e.type === 'done')
+    expect(done.translated_lang).toBe('ja')
+    expect(getArticleById(artId)?.translated_lang).toBe('ja')
+  })
+
   it('returns cached translation', async () => {
     const feed = seedFeed()
     const artId = seedArticle(feed.id, { full_text: 'English text', full_text_translated: '日本語テキスト', translated_lang: 'en' })
@@ -252,7 +280,7 @@ describe('POST /api/articles/:id/translate?stream=1', () => {
     const feed = seedFeed()
     const artId = seedArticle(feed.id, { full_text: 'Contenu en français', lang: 'fr' })
 
-    mockStreamTranslate.mockImplementation(async (_text: string, onDelta: (d: string) => void) => {
+    mockStreamTranslate.mockImplementation(async (_text: string, _targetLang: string, onDelta: (d: string) => void) => {
       onDelta('翻訳')
       onDelta('テキスト')
       return { fullTextTranslated: '翻訳テキスト', inputTokens: 20, outputTokens: 15, billingMode: 'standard', model: 'sonnet' }

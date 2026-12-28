@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupTestDb } from './__tests__/helpers/testDb.js'
 import { buildApp } from './__tests__/helpers/buildApp.js'
-import { createFeed, insertArticle, createCategory } from './db.js'
+import { createFeed, insertArticle, createCategory, getSetting } from './db.js'
 import type { FastifyInstance } from 'fastify'
 
 vi.mock('./fetcher.js', async () => {
@@ -894,6 +894,43 @@ describe('PATCH /api/settings/profile', () => {
     })
     expect(res.statusCode).toBe(200)
     expect(res.json().language).toBe('zh')
+  })
+
+  describe('initial_language', () => {
+    const save = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PATCH', url: '/api/settings/profile', headers: json, payload })
+
+    it('is saved as the language when none is set', async () => {
+      const res = await save({ initial_language: 'ja' })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().language).toBe('ja')
+      expect(getSetting('general.language')).toBe('ja')
+    })
+
+    it('does not replace the language that was chosen', async () => {
+      await save({ language: 'zh' })
+      const res = await save({ initial_language: 'ja' })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().language).toBe('zh')
+      expect(getSetting('general.language')).toBe('zh')
+    })
+
+    it('keeps the first of several sent at the same time and tells the others', async () => {
+      const responses = await Promise.all(['en', 'ja', 'zh'].map(l => save({ initial_language: l })))
+      const saved = getSetting('general.language')
+      expect(saved).toBe('en')
+      expect(responses.map(r => r.json().language)).toEqual([saved, saved, saved])
+    })
+
+    it('is replaced by a language chosen later', async () => {
+      await save({ initial_language: 'ja' })
+      const res = await save({ language: 'en' })
+      expect(res.json().language).toBe('en')
+    })
+
+    it('returns 400 for an unknown language', async () => {
+      expect((await save({ initial_language: 'fr' })).statusCode).toBe(400)
+    })
   })
 
   it('returns 400 for empty account_name', async () => {

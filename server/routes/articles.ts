@@ -134,6 +134,8 @@ interface AiHandlerConfig {
   streamFn: (fullText: string, onDelta: (d: string) => void) => Promise<{ text: string } & AiTextResult>
   nonStreamFn: (fullText: string) => Promise<{ text: string } & AiTextResult>
   applyResult: (articleId: number, text: string) => void
+  /** Added to every successful response */
+  responseFields?: Record<string, string>
   errorMessage: string
   errorCode: string
 }
@@ -149,7 +151,7 @@ function createAiHandler(config: AiHandlerConfig) {
 
     const cached = config.getCached(article)
     if (cached) {
-      reply.send({ text: cached, cached: true })
+      reply.send({ text: cached, cached: true, ...config.responseFields })
       return
     }
 
@@ -175,12 +177,12 @@ function createAiHandler(config: AiHandlerConfig) {
         )
         config.applyResult(article.id, result.text)
         const usage = formatUsage(result)
-        sse.send({ type: 'done', usage })
+        sse.send({ type: 'done', usage, ...config.responseFields })
         sse.end()
       } else {
         const result = await config.nonStreamFn(article.full_text)
         config.applyResult(article.id, result.text)
-        reply.send({ text: result.text, usage: formatUsage(result) })
+        reply.send({ text: result.text, usage: formatUsage(result), ...config.responseFields })
       }
     } catch (err) {
       request.log.error(err, config.errorMessage)
@@ -469,31 +471,29 @@ export async function articleRoutes(api: FastifyInstance): Promise<void> {
   api.post(
     '/api/articles/:id/translate',
     { preHandler: [requireJson] },
-    createAiHandler({
-      getCached: (article) => {
-        const userLang = getTranslateTargetLang()
-        return article.translated_lang === userLang ? article.full_text_translated : null
-      },
-      validate: (article) => {
-        const userLang = getTranslateTargetLang()
-        return article.lang === userLang ? `Article is already in ${userLang}` : null
-      },
-      streamFn: async (fullText, onDelta) => {
-        const r = await streamTranslateArticle(fullText, onDelta)
-        return { text: r.fullTextTranslated, ...r }
-      },
-      nonStreamFn: async (fullText) => {
-        const r = await translateArticle(fullText)
-        return { text: r.fullTextTranslated, ...r }
-      },
-      applyResult: (articleId, text) => {
-        const userLang = getTranslateTargetLang()
-        updateArticleContent(articleId, { full_text_translated: text, translated_lang: userLang })
-        updateScore(articleId)
-      },
-      errorMessage: 'Translation failed',
-      errorCode: 'TRANSLATION_FAILED',
-    }),
+    async (request, reply) => {
+      const targetLang = getTranslateTargetLang()
+      const handle = createAiHandler({
+        getCached: (article) => article.translated_lang === targetLang ? article.full_text_translated : null,
+        validate: (article) => article.lang === targetLang ? `Article is already in ${targetLang}` : null,
+        streamFn: async (fullText, onDelta) => {
+          const r = await streamTranslateArticle(fullText, targetLang, onDelta)
+          return { text: r.fullTextTranslated, ...r }
+        },
+        nonStreamFn: async (fullText) => {
+          const r = await translateArticle(fullText, targetLang)
+          return { text: r.fullTextTranslated, ...r }
+        },
+        applyResult: (articleId, text) => {
+          updateArticleContent(articleId, { full_text_translated: text, translated_lang: targetLang })
+          updateScore(articleId)
+        },
+        responseFields: { translated_lang: targetLang },
+        errorMessage: 'Translation failed',
+        errorCode: 'TRANSLATION_FAILED',
+      })
+      return handle(request, reply)
+    },
   )
 
   // --- Image archiving ---
