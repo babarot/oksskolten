@@ -81,11 +81,13 @@ interface FeedErrorBannerProps {
   onMutate?: () => Promise<void>
   /** Call the fetch API (SSE /api/feeds/:id/fetch). */
   onFetch?: () => Promise<void>
+  /** Called when re-detect found nothing. The saved URL is then kept, so the banner itself may not change. */
+  onNotDetected?: () => void
   /** Override phase externally (e.g. to show processing while articles load). */
   overridePhase?: Phase
 }
 
-export function FeedErrorBanner({ lastError, feedId, onMutate, onFetch, overridePhase }: FeedErrorBannerProps) {
+export function FeedErrorBanner({ lastError, feedId, onMutate, onFetch, onNotDetected, overridePhase }: FeedErrorBannerProps) {
   const { t } = useI18n()
   const { failedStage, i18nKey, i18nParams, actions } = classifyError(lastError)
   const failedIndex = STAGES.indexOf(failedStage)
@@ -98,10 +100,11 @@ export function FeedErrorBanner({ lastError, feedId, onMutate, onFetch, override
     if (busy) return
     try {
       setPhase('detecting-0')
-      await reDetectFeed(feedId, (stage) => {
+      const outcome = await reDetectFeed(feedId, (stage) => {
         if (stage === 'discovery') setPhase('detecting-0')
         else if (stage === 'bridge' || stage === 'bridge-llm') setPhase('detecting-1')
       })
+      if (outcome === 'not-found') onNotDetected?.()
       await onMutate?.()
       if (onFetch) {
         setPhase('fetching')

@@ -515,6 +515,7 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
             onMutate={async () => {
               await globalMutate((key: unknown) => typeof key === 'string' && key.startsWith('/api/feeds'))
             }}
+            onNotDetected={() => toast.error(t('toast.reDetectNotFound', { name: currentFeed.name }))}
             onFetch={currentFeed.type !== 'clip' ? async () => {
               const result = await startFeedFetch(currentFeed.id)
               const name = currentFeed.name
