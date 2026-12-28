@@ -643,6 +643,103 @@ describe('fetchAndParseRss', () => {
 })
 
 // ---------------------------------------------------------------------------
+// Tests — feeds without articles
+// ---------------------------------------------------------------------------
+
+const EMPTY_RSS = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Empty</title><link>https://example.com</link><description>No posts yet</description></channel></rss>'
+const EMPTY_ATOM = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Empty</title><id>https://example.com/</id><updated>2024-01-01T00:00:00Z</updated></feed>'
+const EMPTY_RDF = '<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/"><channel rdf:about="https://example.com"><title>Empty</title><link>https://example.com</link><description>None</description><items><rdf:Seq/></items></channel></rdf:RDF>'
+const EMPTY_JSON_FEED = '{"version":"https://jsonfeed.org/version/1.1","title":"Empty","items":[]}'
+
+describe('fetchAndParseRss with no articles', () => {
+  const feed = { id: 1, name: 'test', url: 'https://example.com', rss_url: 'https://example.com/feed' } as any
+
+  beforeEach(() => {
+    mockSafeFetch.mockReset()
+    mockFlareSolverr.mockReset()
+    feedsmithShouldFail = false
+  })
+
+  it.each([
+    ['RSS 2.0', EMPTY_RSS],
+    ['Atom', EMPTY_ATOM],
+    ['Atom with a namespace prefix', '<a:feed xmlns:a="http://www.w3.org/2005/Atom"><a:title>Empty</a:title></a:feed>'],
+    ['RSS 1.0 (RDF)', EMPTY_RDF],
+    ['JSON Feed', EMPTY_JSON_FEED],
+    ['a feed with whitespace before the XML declaration', `\n${EMPTY_RSS}\n`],
+    ['a feed whose only item is commented out', EMPTY_RSS.replace('</channel>', '<!-- <item><title>x</title></item> --></channel>')],
+    ['a feed whose description mentions <item>', EMPTY_RSS.replace('No posts yet', '<![CDATA[<item>]]>')],
+  ])('returns no items for %s', async (_case, body) => {
+    mockSafeFetch.mockResolvedValue(mockResponse(body))
+
+    const result = await fetchAndParseRss(feed)
+
+    expect(result.items).toEqual([])
+    expect(result.notModified).toBe(false)
+    expect(result.contentHash).toBe(createHash('sha256').update(body).digest('hex'))
+  })
+
+  it.each([
+    ['an empty body', ''],
+    ['whitespace', ' \n '],
+    ['plain text', 'Service unavailable'],
+    ['an HTML error page', '<!DOCTYPE html><html><head><title>Error</title></head><body><p>rss feed not found</p></body></html>'],
+    ['an XHTML error page', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Error</title></head><body/></html>'],
+    ['HTML that contains an empty feed', `<html><body>${EMPTY_RSS.replace(/^<\?.*?\?>/, '')}</body></html>`],
+    ['a sitemap', '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com</loc></url></urlset>'],
+    ['OPML', '<opml version="2.0"><head><title>x</title></head><body/></opml>'],
+    ['an XML error document', '<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>'],
+    ['a <feed> that is not Atom', '<feed><title>Prices</title></feed>'],
+    ['RDF that is not RSS', '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="x"/></rdf:RDF>'],
+    ['<rss> without a channel', '<rss version="2.0"></rss>'],
+    ['RSS cut off in the middle', EMPTY_RSS.slice(0, EMPTY_RSS.indexOf('</channel>'))],
+    ['Atom cut off in the middle', EMPTY_ATOM.slice(0, EMPTY_ATOM.indexOf('</feed>'))],
+    ['an item that cannot be read', EMPTY_RSS.replace('</channel>', '<item/></channel>')],
+    ['JSON that is not a feed', '{"error":"not found","items":[]}'],
+    ['a JSON search result without matches', '{"title":"Results","items":[],"total":0}'],
+    ['a JSON Feed without its items', '{"version":"https://jsonfeed.org/version/1.1","title":"Broken"}'],
+    ['a JSON Feed whose items cannot be read', '{"version":"https://jsonfeed.org/version/1.1","title":"Broken","items":[{}]}'],
+  ])('still fails for %s', async (_case, body) => {
+    mockSafeFetch.mockResolvedValue(mockResponse(body))
+
+    await expect(fetchAndParseRss(feed)).rejects.toThrow('Could not parse RSS/Atom feed')
+  })
+
+  it.each([
+    ['RSS', EMPTY_RSS.replace('</channel>', '<item><title>No link</title></item></channel>')],
+    ['Atom', EMPTY_ATOM.replace('</feed>', '<entry><title>No link</title><id>tag:example.com,2024:1</id></entry></feed>')],
+  ])('succeeds with no items when no %s article has a URL', async (_case, body) => {
+    mockSafeFetch.mockResolvedValue(mockResponse(body))
+
+    expect((await fetchAndParseRss(feed)).items).toEqual([])
+  })
+
+  describe('CssSelectorBridge', () => {
+    const bridgeFeed = {
+      ...feed,
+      rss_url: null,
+      rss_bridge_url: 'https://bridge.example.com/?action=display&bridge=CssSelectorBridge&home_page=https%3A%2F%2Fexample.com%2Fblog&url_selector=a.post&format=Atom',
+    }
+
+    it.each([['an empty feed', EMPTY_ATOM], ['a broken feed', '<html></html>']])('scrapes the page when the bridge returns %s', async (_case, body) => {
+      mockSafeFetch.mockResolvedValue(mockResponse(body))
+      mockFlareSolverr.mockResolvedValue({ body: '<a class="post" href="/blog/one">One</a>', contentType: 'text/html', url: 'https://example.com/blog' })
+
+      const { items } = await fetchAndParseRss(bridgeFeed)
+
+      expect(items.map(i => i.url)).toEqual(['https://example.com/blog/one'])
+    })
+
+    it('fails when the page has no articles either', async () => {
+      mockSafeFetch.mockResolvedValue(mockResponse(EMPTY_ATOM))
+      mockFlareSolverr.mockResolvedValue({ body: '<p>Nothing</p>', contentType: 'text/html', url: 'https://example.com/blog' })
+
+      await expect(fetchAndParseRss(bridgeFeed)).rejects.toThrow('CssSelectorBridge FlareSolverr fallback: no items found')
+    })
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Tests — discoverRssUrl
 // ---------------------------------------------------------------------------
 
@@ -760,5 +857,17 @@ describe('discoverRssUrl', () => {
     const result = await discoverRssUrl('https://example.com')
 
     expect(result.title).toBe('Test Blog')  // feed title, not "My Blog" from HTML
+  })
+
+  it.each([
+    ['RDF', EMPTY_RDF.replace(/^<\?.*?\?>/, ''), 'https://example.com/rss.xml'],
+    ['JSON Feed', EMPTY_JSON_FEED, 'https://example.com/rss.xml'],
+    ['HTML', HTML_NO_FEED, null],
+  ])('decides whether what only FlareSolverr can open is a feed when it is %s without articles', async (_case, body, expected) => {
+    mockSafeFetch.mockResolvedValueOnce(mockResponse(HTML_NO_FEED, true, 200, 'text/html'))
+    mockSafeFetch.mockResolvedValue(mockResponse('', false, 403))
+    mockFlareSolverr.mockImplementation(async (url: string) => ({ body, contentType: 'text/html', url }))
+
+    expect((await discoverRssUrl('https://example.com')).rssUrl).toBe(expected)
   })
 })
