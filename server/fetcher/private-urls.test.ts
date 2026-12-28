@@ -14,7 +14,7 @@ const { BRIDGE, FLARE } = vi.hoisted(() => {
 })
 
 import { fetchHtml } from './http.js'
-import { fetchAndParseRss, discoverRssUrl, isRssBridgeUrl } from './rss.js'
+import { fetchAndParseRss, discoverRssUrl, isRssBridgeUrl, RateLimitError } from './rss.js'
 import { fetchCssSelectorViaFlareSolverr, fixGenericTitlesAndEnrichExcerpts } from './css-bridge.js'
 import { fetchViaFlareSolverr } from './flaresolverr.js'
 import { BlockedUrlError } from './ssrf.js'
@@ -152,6 +152,18 @@ describe('fetchAndParseRss', () => {
     const url = `${BRIDGE}/?action=display&bridge=X${n}`
     direct[url] = () => new Response('', { status: 500 })
     await expect(fetchAndParseRss(feed({ rss_bridge_url: url }))).rejects.toThrow('HTTP 500')
+    expect(flareTargets()).toEqual([])
+  })
+
+  it.each([429, 503])('reports a %i of the internal RSS Bridge as a rate limit, also for CssSelectorBridge', async (status) => {
+    for (const url of [`${BRIDGE}/?action=display&bridge=Filter&n=${n}`, cssBridgeUrl(pub)]) {
+      mockFetch.mockImplementationOnce(async () => new Response('', { status, headers: { 'retry-after': '120' } }))
+
+      const err = await fetchAndParseRss(feed({ rss_bridge_url: url })).catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(RateLimitError)
+      expect((err as RateLimitError).retryAfterSeconds).toBe(120)
+    }
     expect(flareTargets()).toEqual([])
   })
 })

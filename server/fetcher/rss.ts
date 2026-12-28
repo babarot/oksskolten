@@ -32,7 +32,11 @@ export interface FetchRssResult {
   rssTtlSeconds: number | null
 }
 
+// A longer wait would in effect disable the feed
+const MAX_RETRY_AFTER = 24 * 60 * 60 // 1 day (seconds)
+
 export class RateLimitError extends Error {
+  /** How long the site asked to wait. Null when it did not say, or named no time in the future. */
   readonly retryAfterSeconds: number | null
   constructor(status: number, retryAfter: string | null) {
     let seconds: number | null = null
@@ -43,19 +47,24 @@ export class RateLimitError extends Error {
       } else {
         const date = new Date(retryAfter).getTime()
         if (!isNaN(date)) {
-          seconds = Math.max(0, Math.floor((date - Date.now()) / 1000))
+          seconds = Math.floor((date - Date.now()) / 1000)
         }
       }
     }
+    seconds = seconds !== null && seconds > 0 ? Math.min(seconds, MAX_RETRY_AFTER) : null
     super(`HTTP ${status} (rate limited${seconds ? `, retry after ${seconds}s` : ''})`)
     this.retryAfterSeconds = seconds
   }
 }
 
-function throwIfRateLimited(res: Response): void {
-  if (res.status === 429 || res.status === 503) {
-    throw new RateLimitError(res.status, res.headers.get('retry-after'))
-  }
+function rateLimitOf(res: Response): RateLimitError | null {
+  if (res.status !== 429 && res.status !== 503) return null
+  return new RateLimitError(res.status, res.headers.get('retry-after'))
+}
+
+/** Whether the response says that it is a bot challenge, which a browser can pass. */
+function isBotChallenge(res: Response): boolean {
+  return ['cf-mitigated', 'x-vercel-mitigated'].some(name => res.headers.get(name) === 'challenge')
 }
 
 const RSS_BRIDGE_URL = process.env.RSS_BRIDGE_URL
@@ -147,6 +156,19 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
   // Where the feed was served from, after redirects
   let feedUrl = rssUrl
 
+  // Set when the site answered 429 or 503
+  let rateLimit: RateLimitError | null = null
+  // FlareSolverr does not report the status of a page, so a rate-limit page looks like a broken feed
+  const failure = (err: unknown) => err instanceof BlockedUrlError ? err : rateLimit ?? err
+
+  const scrapeCssBridgePage = async () => {
+    try {
+      return cleanItems(assignCssBridgePseudoDates(await fetchCssSelectorViaFlareSolverr(rssUrl), rssUrl))
+    } catch (err) {
+      throw failure(err)
+    }
+  }
+
   const isBridge = isRssBridgeUrl(rssUrl)
 
   // RSS Bridge itself has no JS challenge, and FlareSolverr refuses its internal URL
@@ -180,9 +202,10 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
       responseHeaders = res.headers
 
       if (!res.ok) {
-        throwIfRateLimited(res)
+        const limited = rateLimitOf(res)
+        if (limited) throw limited
         if (isCssBridge) {
-          const items = cleanItems(assignCssBridgePseudoDates(await fetchCssSelectorViaFlareSolverr(rssUrl), rssUrl))
+          const items = await scrapeCssBridgePage()
           return { items, notModified: false, etag: responseEtag, lastModified: responseLastModified, contentHash: null, httpCacheSeconds: null, rssTtlSeconds: null }
         }
         // An internal bridge is refused here. The bridge's own failure is what to report then.
@@ -217,10 +240,14 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
         responseHeaders = res.headers
 
         if (!res.ok) {
-          throwIfRateLimited(res)
+          rateLimit = rateLimitOf(res)
+          // The site said how long to wait: do not ask again now. Without that, the response may as
+          // well come from a bot wall, and FlareSolverr gets one try (ADR-013). For a CSS bridge that
+          // try goes to the page behind it, below
+          if (rateLimit && (isCssBridge || (rateLimit.retryAfterSeconds && !isBotChallenge(res)))) throw rateLimit
           // Non-200: try FlareSolverr fallback (no conditional request support)
           const flare = await fetchViaFlareSolverr(rssUrl)
-          if (!flare) throw new Error(`HTTP ${res.status}`)
+          if (!flare) throw rateLimit ?? new Error(`HTTP ${res.status}`)
           xml = extractRssFromFlareSolverr(flare.body)
           feedUrl = flare.url
         } else {
@@ -228,8 +255,10 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
           feedUrl = res.url || rssUrl
         }
       } catch (err) {
+        // Not a network failure: FlareSolverr was not to be asked, or had its try
+        if (err instanceof RateLimitError && !isCssBridge) throw err
         if (isCssBridge) {
-          const items = cleanItems(assignCssBridgePseudoDates(await fetchCssSelectorViaFlareSolverr(rssUrl), rssUrl))
+          const items = await scrapeCssBridgePage()
           return { items, notModified: false, etag: null, lastModified: null, contentHash: null, httpCacheSeconds: null, rssTtlSeconds: null }
         }
         // Refused, possibly after a redirect: FlareSolverr would fetch what was just refused
@@ -261,14 +290,14 @@ export async function fetchAndParseRss(feed: Feed, opts?: { skipCache?: boolean 
   } catch (err) {
     // Fallback C: CssSelectorBridge parse failure → FlareSolverr direct scrape
     if (isCssBridge) {
-      return { ...result, items: cleanItems(assignCssBridgePseudoDates(await fetchCssSelectorViaFlareSolverr(rssUrl), rssUrl)) }
+      return { ...result, items: await scrapeCssBridgePage() }
     }
-    throw err
+    throw failure(err)
   }
 
   // Fallback B: CssSelectorBridge returned 0 items → FlareSolverr direct scrape
   if (items.length === 0 && isCssBridge) {
-    return { ...result, items: cleanItems(assignCssBridgePseudoDates(await fetchCssSelectorViaFlareSolverr(rssUrl), rssUrl)) }
+    return { ...result, items: await scrapeCssBridgePage() }
   }
 
   if (!isCssBridge) return { ...result, items: cleanItems(items) }

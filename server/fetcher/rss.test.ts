@@ -739,6 +739,130 @@ describe('fetchAndParseRss with no articles', () => {
   })
 })
 
+// FlareSolverr reports every page as a 200, so a rate-limit page comes back from it like any other
+describe('fetchAndParseRss on 429 and 503', () => {
+  const feed = { id: 1, name: 'test', url: 'https://example.com', rss_url: 'https://example.com/feed' } as any
+  const LIMIT_PAGE = '<html><body><h1>Too Many Requests</h1></body></html>'
+
+  function limited(status: number, headers: Record<string, string> = {}) {
+    const res = mockResponse(LIMIT_PAGE, false, status, 'text/html')
+    for (const [name, value] of Object.entries(headers)) res.headers.set(name, value)
+    return res
+  }
+  const viaBrowser = (body: string) => ({ body, contentType: '', url: 'https://example.com/feed' })
+  const failure = (f: any = feed) => fetchAndParseRss(f).then(() => expect.fail('Should have thrown'), (err: unknown) => err)
+
+  beforeEach(() => {
+    mockSafeFetch.mockReset()
+    mockFlareSolverr.mockReset()
+    feedsmithShouldFail = false
+  })
+
+  it.each([429, 503])('does not ask again when a %i says how long to wait', async (status) => {
+    mockSafeFetch.mockResolvedValue(limited(status, { 'retry-after': '120', server: 'cloudflare' }))
+    mockFlareSolverr.mockResolvedValue(viaBrowser(RSS_XML))
+
+    const err = await failure()
+
+    expect(err).toBeInstanceOf(RateLimitError)
+    expect((err as RateLimitError).retryAfterSeconds).toBe(120)
+    expect(mockFlareSolverr).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['429 without Retry-After', 429, {}],
+    ['503 without Retry-After', 503, {}],
+    ['Cloudflare challenge', 503, { 'cf-mitigated': 'challenge', 'retry-after': '120' }],
+    ['Vercel challenge', 429, { 'x-vercel-mitigated': 'challenge', 'retry-after': '120' }],
+  ])('still reads a feed behind a bot wall: %s', async (_case, status, headers) => {
+    mockSafeFetch.mockResolvedValue(limited(status, headers as Record<string, string>))
+    mockFlareSolverr.mockResolvedValue(viaBrowser(RSS_XML))
+
+    expect((await fetchAndParseRss(feed)).items).toHaveLength(2)
+    expect(mockFlareSolverr).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['another rate-limit page', viaBrowser(LIMIT_PAGE)],
+    ['nothing', null],
+  ])('reports the rate limit when FlareSolverr returns %s', async (_case, flare) => {
+    mockSafeFetch.mockResolvedValue(limited(429))
+    mockFlareSolverr.mockResolvedValue(flare)
+
+    const err = await failure()
+
+    expect(err).toBeInstanceOf(RateLimitError)
+    expect((err as RateLimitError).retryAfterSeconds).toBeNull()
+    expect(mockFlareSolverr).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the Retry-After of a challenge that FlareSolverr did not get past', async () => {
+    mockSafeFetch.mockResolvedValue(limited(503, { 'cf-mitigated': 'challenge', 'retry-after': '120' }))
+    mockFlareSolverr.mockResolvedValue(viaBrowser(LIMIT_PAGE))
+
+    const err = await failure()
+
+    expect(err).toBeInstanceOf(RateLimitError)
+    expect((err as RateLimitError).retryAfterSeconds).toBe(120)
+  })
+
+  it.each([
+    ['0', null],
+    ['-5', null],
+    ['Mon, 01 Jan 2024 00:00:00 GMT', null],
+    ['soon', null],
+    ['31536000', 86400],
+    ['99999999999999999999', 86400],
+    ['Fri, 31 Dec 9999 23:59:59 GMT', 86400],
+  ])('reads Retry-After: %s as %s', async (header, expected) => {
+    mockSafeFetch.mockResolvedValue(limited(429, { 'retry-after': header }))
+    mockFlareSolverr.mockResolvedValue(null)
+
+    const err = await failure()
+
+    expect(err).toBeInstanceOf(RateLimitError)
+    expect((err as RateLimitError).retryAfterSeconds).toBe(expected)
+  })
+
+  it('still reports another HTTP error as a failure', async () => {
+    mockSafeFetch.mockResolvedValue(limited(500))
+    mockFlareSolverr.mockResolvedValue(viaBrowser(LIMIT_PAGE))
+
+    expect(await failure()).not.toBeInstanceOf(RateLimitError)
+  })
+
+  describe('CssSelectorBridge on a bridge that is not configured', () => {
+    const bridgeFeed = {
+      ...feed,
+      rss_url: null,
+      rss_bridge_url: 'https://bridge.example.com/?action=display&bridge=CssSelectorBridge&home_page=https%3A%2F%2Fexample.com%2Fblog&url_selector=a.post&format=Atom',
+    }
+    const page = (body: string) => async (url: string) =>
+      ({ body: url === 'https://example.com/blog' ? body : LIMIT_PAGE, contentType: 'text/html', url })
+
+    it.each([
+      ['without Retry-After', {}],
+      ['with Retry-After, which is about the bridge and not the page', { 'retry-after': '120' }],
+    ])('scrapes the page on every fetch, and does not ask the bridge again: %s', async (_case, headers) => {
+      mockSafeFetch.mockResolvedValue(limited(503, headers as Record<string, string>))
+      mockFlareSolverr.mockImplementation(page('<a class="post" href="/blog/one">One</a>'))
+
+      const first = await fetchAndParseRss(bridgeFeed)
+      const second = await fetchAndParseRss({ ...bridgeFeed, last_content_hash: first.contentHash })
+
+      for (const { items } of [first, second]) expect(items.map(i => i.url)).toEqual(['https://example.com/blog/one'])
+      expect(mockFlareSolverr.mock.calls.map(([url]) => url)).toEqual(['https://example.com/blog', 'https://example.com/blog'])
+    })
+
+    it('reports the rate limit when the page has no articles either', async () => {
+      mockSafeFetch.mockResolvedValue(limited(503))
+      mockFlareSolverr.mockImplementation(page('<p>Nothing</p>'))
+
+      expect(await failure(bridgeFeed)).toBeInstanceOf(RateLimitError)
+    })
+  })
+})
+
 // ---------------------------------------------------------------------------
 // Tests — discoverRssUrl
 // ---------------------------------------------------------------------------

@@ -544,12 +544,25 @@ The LLM is instructed to:
 | Feed | Fetch failure | Skip, record in `last_error`, `error_count++` |
 | Feed | `error_count` < 3 | Normal retry (retry in next Cron cycle) |
 | Feed | `error_count` >= 3 | Exponential backoff: `next_check_at = now + 1h * (error_count - 2)`, max 4 hours. Feed is not disabled |
-| Feed | Rate limit (429/503) | Set `next_check_at` per `Retry-After` header (default 1 hour). `error_count` is not incremented |
+| Feed | Rate limit (429/503) | Set `next_check_at` per `Retry-After` header (default 1 hour, max 1 day). `error_count` is not incremented. See below for when FlareSolverr is tried first |
 | Feed | Fetch success | Reset `error_count = 0`, `last_error = NULL`. Update `etag` / `last_modified` / `last_content_hash`. Set `next_check_at` / `check_interval` with adaptive interval |
 | Article | Full-text retrieval failure (fetch failure / Readability extraction failure) | `full_text = NULL`, record in `last_error`. Retry in next Cron cycle |
 | Article | AI provider failure (summarization / translation) | Return the error to the client and save nothing (`last_error` is not set). Retry when user requests again |
 
 SQLite writes use independent INSERTs per article (minimizing the blast radius of failures).
+
+**Rate limit or bot wall**: Some bot walls also answer 429 or 503, and FlareSolverr can read the feed behind them. The response decides what happens ([ADR-013](../adr/013-a-site-that-says-how-long-to-wait-is-not-asked-again.md)):
+
+| Response (429/503) | What happens |
+|---|---|
+| Marked as a challenge (`cf-mitigated: challenge` or `x-vercel-mitigated: challenge`) | Try FlareSolverr, also when there is a `Retry-After` |
+| Not marked, with a `Retry-After` in the future | Rate limit. The site is not asked again before that time, except by a manual refresh |
+| Not marked, without a usable `Retry-After` | Try FlareSolverr once |
+| FlareSolverr was tried and gave no feed | Rate limit, not a parse failure |
+
+A 429 or 503 from the configured RSS Bridge is always a rate limit: RSS Bridge passes on these statuses from the site it reads. A CssSelectorBridge feed on any other RSS Bridge is read from the page itself via FlareSolverr, as on every failure of that bridge, and is a rate limit when that finds nothing.
+
+The rules do not apply to a request that goes straight to FlareSolverr (`requires_js_challenge = 1`), because FlareSolverr does not report the status of a page.
 
 ### Search Index Rebuild (Meilisearch)
 

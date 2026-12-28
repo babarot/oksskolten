@@ -720,6 +720,22 @@ describe('fetchSingleFeed', () => {
       expect(getFeedById(feed.id)!.last_error).toBeTruthy()
     })
 
+    it('schedules a rate-limited feed by Retry-After, without counting an error', async () => {
+      const feed = seedFeed()
+      const page = '<html><body>Too Many Requests</body></html>'
+      mockFetch.mockImplementation(async () => mockResponse(page, { status: 429, headers: { 'retry-after': '1800' } }))
+      mockFlareSolverr.mockResolvedValue({ body: page, contentType: 'text/html' })
+
+      const { sent } = await run(feed)
+
+      expect(sent).toEqual([{ type: 'feed-complete', feed_id: feed.id, failed: true }])
+      const updated = getFeedById(feed.id)!
+      expect(updated.error_count).toBe(0)
+      expect(updated.last_error).toBe('Rate limited, retry after 1800s')
+      const wait = new Date(updated.next_check_at!).getTime() - Date.now()
+      expect(Math.abs(wait - 1800_000)).toBeLessThan(30_000)
+    })
+
     it('reports no new articles as complete', async () => {
       const feed = seedFeed()
       insertArticle({ feed_id: feed.id, title: 'Existing', url: 'https://example.com/existing', published_at: null })
