@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.7.2](https://github.com/babarot/oksskolten/compare/v0.7.1...v0.7.2) - 2026-12-28
+
+### Bug fixes
+- Show the stored translation when the settings arrive late by @babarot in https://github.com/babarot/oksskolten/pull/247
+- Stop calling every translation Japanese in the Japanese UI by @babarot in https://github.com/babarot/oksskolten/pull/248
+- Use RSS Bridge feeds only when they match the site by @babarot in https://github.com/babarot/oksskolten/pull/249
+- Show chat translations and summaries on the open article by @babarot in https://github.com/babarot/oksskolten/pull/250
+- Show the result of Re-detect RSS from the feed menu by @babarot in https://github.com/babarot/oksskolten/pull/251
+- Resolve relative article links in feeds by @Claniel in https://github.com/babarot/oksskolten/pull/259
+- Resolve relative links against FlareSolverr's final URL by @babarot in https://github.com/babarot/oksskolten/pull/262
+- Show new articles in the lists after a feed fetch by @babarot in https://github.com/babarot/oksskolten/pull/263
+- Translate articles into the language set on the server by @babarot in https://github.com/babarot/oksskolten/pull/264
+- Report a failed feed fetch instead of "No new articles" by @babarot in https://github.com/babarot/oksskolten/pull/265
+- Show the right translation and summary in the demo by @babarot in https://github.com/babarot/oksskolten/pull/267
+- Show the latest article after a refresh in production builds by @babarot in https://github.com/babarot/oksskolten/pull/266
+
 ## [v0.7.1](https://github.com/babarot/oksskolten/compare/v0.7.0...v0.7.1) - 2026-12-27
 
 ### Bug fixes
