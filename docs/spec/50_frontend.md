@@ -75,7 +75,11 @@ Global shortcuts are managed by `useGlobalShortcuts` hook in `src/hooks/use-glob
 |---|---|
 | New articles found | `Fetched {count} new article(s)` (success) |
 | No new articles | `No new articles` (default) |
-| Error | `Fetch failed` (error) |
+| Error: the request failed, or the server could not fetch the feed (`failed` in `feed-complete`) | `Fetch failed` (error) |
+
+Each toast names the feed. When a category is fetched, each feed that failed gets its own error toast, and the others share one toast with the name of the category. That one is left out when all of them failed.
+
+The toast does not say why a fetch failed, and a rate limit (429) is not told apart. The reason is in the feed's `last_error`, which the list of a feed without articles explains.
 
 Right-click → Re-detect RSS (`POST /api/feeds/:id/re-detect`) fetches only when detection finds a URL. Otherwise it shows its own error toast and does not fetch:
 
@@ -84,7 +88,7 @@ Right-click → Re-detect RSS (`POST /api/feeds/:id/re-detect`) fetches only whe
 | Nothing detected | `No RSS feed detected` (error) |
 | `error` event, or the request failed | `RSS re-detection failed` (error) |
 
-Pull-to-refresh calls `startFeedFetch(feedId)` on individual feed pages to fetch from the RSS source. On aggregate pages (Inbox, etc.), it only performs SWR `mutate()` as before.
+Pull-to-refresh calls `startFeedFetch(feedId)` on individual feed pages to fetch from the RSS source. On aggregate pages (Inbox, etc.) and Clips, it only performs SWR `mutate()` as before.
 
 **New articles after a fetch**: When a feed fetch ends, however it was started (sidebar, category, multi-selection, pull-to-refresh, after adding a feed), the new articles are added to the feed, category and Inbox lists: at once to the open one, and to the others when they are opened again. Articles already in the list stay, including those read since an unread list was loaded, and the scroll position and the selected article are kept. At the top of the list, the new articles appear above. With auto-mark-read, an article added above the screen is marked as read only after it has been scrolled into view and past. See [ADR-007](../adr/007-articles-from-a-fetch-are-added-to-the-list-not-loaded-in-its-place.md).
 

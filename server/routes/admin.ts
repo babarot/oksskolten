@@ -33,7 +33,7 @@ export async function adminRoutes(api: FastifyInstance): Promise<void> {
 
     // Late subscriber: replay current state
     const currentState = getFeedState(feedId)
-    if (currentState) {
+    if (currentState && currentState.total > 0) {
       reply.raw.write(`data: ${JSON.stringify({
         type: 'feed-articles-found', feed_id: feedId, total: currentState.total
       })}\n\n`)
@@ -43,11 +43,15 @@ export async function adminRoutes(api: FastifyInstance): Promise<void> {
           fetched: currentState.fetched, total: currentState.total
         })}\n\n`)
       }
-      if (currentState.done) {
-        reply.raw.write(`data: ${JSON.stringify({ type: 'feed-complete', feed_id: feedId })}\n\n`)
-        reply.raw.end()
-        return
+    }
+    // Without a state no fetch is running, so there is no end to wait for
+    if (!currentState || currentState.done) {
+      const completeEvent: FetchProgressEvent = {
+        type: 'feed-complete', feed_id: feedId, ...(currentState?.failed && { failed: true })
       }
+      reply.raw.write(`data: ${JSON.stringify(completeEvent)}\n\n`)
+      reply.raw.end()
+      return
     }
 
     const handler = (event: FetchProgressEvent) => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
-import { fetchProgress, emitProgress, markFeedDone, getFeedState } from './progress.js'
+import { fetchProgress, emitProgress, markFeedStarted, markFeedDone, getFeedState } from './progress.js'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -80,6 +80,15 @@ describe('markFeedDone', () => {
 
     vi.advanceTimersByTime(9_999)
     expect(getFeedState(1)).toBeDefined()
+  })
+
+  it('does not remove the state of a fetch started after it', () => {
+    markFeedStarted(1)
+    markFeedDone(1)
+    vi.advanceTimersByTime(5_000)
+    markFeedStarted(1)
+    vi.advanceTimersByTime(6_000)
+    expect(getFeedState(1)).toEqual({ total: 0, fetched: 0, done: false })
   })
 })
 

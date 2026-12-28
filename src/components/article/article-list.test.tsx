@@ -1,11 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, Outlet } from 'react-router-dom'
 import { LocaleContext } from '../../lib/i18n'
 import { KeyboardNavigationProvider } from '../../contexts/keyboard-navigation-context'
 import type { ArticleListItem } from '../../../shared/types'
 
 // --- Mocks ---
+
+const { mockStartFeedFetch } = vi.hoisted(() => ({ mockStartFeedFetch: vi.fn() }))
 
 // Control useSWRInfinite return value per test
 let swrInfiniteReturn: any = {
@@ -64,13 +66,13 @@ vi.mock('../../hooks/use-clip-feed-id', () => ({
 }))
 
 vi.mock('../layout/pull-to-refresh', () => ({
-  PullToRefresh: () => null,
+  PullToRefresh: ({ onRefresh }: { onRefresh: () => Promise<void> }) => <button onClick={() => void onRefresh()}>pull</button>,
 }))
 
 vi.mock('../../contexts/fetch-progress-context', () => ({
   useFetchProgressContext: () => ({
     progress: new Map(),
-    startFeedFetch: vi.fn(() => Promise.resolve({ totalNew: 0 })),
+    startFeedFetch: mockStartFeedFetch,
     subscribeFeedFetch: vi.fn(),
   }),
 }))
@@ -114,7 +116,10 @@ vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }))
 
+import { toast } from 'sonner'
 import { ArticleList } from './article-list'
+import { useIsTouchDevice } from '../../hooks/use-is-touch-device'
+import { useClipFeedId } from '../../hooks/use-clip-feed-id'
 
 function makeArticle(overrides: Partial<ArticleListItem> = {}): ArticleListItem {
   return {
@@ -207,6 +212,37 @@ describe('ArticleList', () => {
       isValidating: false,
       mutate: vi.fn(),
     }
+  })
+
+  describe('pull-to-refresh', () => {
+    beforeEach(() => {
+      vi.mocked(useIsTouchDevice).mockReturnValue(true)
+      vi.mocked(useClipFeedId).mockReturnValue(9)
+      swrFeedsData = { feeds: [{ id: 1, name: 'Blog', type: 'rss' }, { id: 9, name: 'Clips', type: 'clip' }] }
+      mockStartFeedFetch.mockResolvedValue({ totalNew: 0, error: true })
+    })
+
+    afterEach(() => {
+      vi.mocked(useIsTouchDevice).mockReturnValue(false)
+      vi.mocked(useClipFeedId).mockReturnValue(null)
+    })
+
+    it('shows that the fetch of a feed failed', async () => {
+      renderArticleList('/feeds/1')
+      fireEvent.click(screen.getByText('pull'))
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Blog: Fetch failed'))
+    })
+
+    // Clips have no feed to fetch, so the server would report a failure
+    it.each(['/clips', '/feeds/9'])('only reloads the list of clips at %s', async (path) => {
+      renderArticleList(path)
+      fireEvent.click(screen.getByText('pull'))
+
+      await waitFor(() => expect(swrInfiniteReturn.mutate).toHaveBeenCalled())
+      expect(mockStartFeedFetch).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalled()
+    })
   })
 
   it('shows skeleton when loading', () => {

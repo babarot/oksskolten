@@ -19,7 +19,7 @@ import { normalizeUrl } from '../shared/url.js'
 
 import { Semaphore, CONCURRENCY, errorMessage } from './fetcher/util.js'
 import { detectAndStoreSimilarArticles } from './similarity.js'
-import { type FetchProgressEvent, emitProgress, markFeedDone } from './fetcher/progress.js'
+import { type FetchProgressEvent, emitProgress, markFeedStarted, markFeedDone } from './fetcher/progress.js'
 import { fetchFullText, isBotBlockPage, convertHtmlToMarkdown, markdownToExcerpt, MIN_EXTRACTED_LENGTH } from './fetcher/content.js'
 import { type FetchRssResult, type RssItem, fetchAndParseRss, RateLimitError } from './fetcher/rss.js'
 import { computeInterval, computeEmpiricalInterval, sqliteFuture, DEFAULT_INTERVAL } from './fetcher/schedule.js'
@@ -256,11 +256,34 @@ async function processArticle(task: ArticleTask): Promise<boolean> {
 
 // --- Single feed fetch ---
 
+/**
+ * Fetch one feed. However it ends, the last event is one `feed-complete`:
+ * clients wait for it. `failed` says only that the feed could not be fetched;
+ * the reason is in the feed's `last_error`.
+ */
 export async function fetchSingleFeed(
   feed: Feed,
   onProgress?: (event: FetchProgressEvent) => void,
   opts?: { skipCache?: boolean },
 ): Promise<void> {
+  markFeedStarted(feed.id)
+  let failed = true
+  try {
+    failed = !(await fetchFeedArticles(feed, onProgress, opts))
+  } finally {
+    const completeEvent: FetchProgressEvent = { type: 'feed-complete', feed_id: feed.id, ...(failed && { failed }) }
+    markFeedDone(feed.id, failed)
+    emitProgress(completeEvent)
+    onProgress?.(completeEvent)
+  }
+}
+
+/** Returns false when the feed could not be fetched. */
+async function fetchFeedArticles(
+  feed: Feed,
+  onProgress?: (event: FetchProgressEvent) => void,
+  opts?: { skipCache?: boolean },
+): Promise<boolean> {
   const semaphore = new Semaphore(CONCURRENCY)
 
   let rssResult: FetchRssResult
@@ -277,12 +300,12 @@ export async function fetchSingleFeed(
     if (err instanceof RateLimitError) {
       log.warn(`Feed ${feed.name}: ${err.message}`)
       updateFeedRateLimit(feed.id, err.retryAfterSeconds)
-      return
+      return false
     }
     const msg = errorMessage(err)
     log.error(`Feed ${feed.name}: ${msg}`)
     updateFeedError(feed.id, msg)
-    return
+    return false
   }
 
   if (rssResult.notModified) {
@@ -290,7 +313,7 @@ export async function fetchSingleFeed(
     const interval = feed.check_interval ?? DEFAULT_INTERVAL
     updateFeedSchedule(feed.id, sqliteFuture(interval), interval)
     log.info(`Feed ${feed.name}: not modified (304)`)
-    return
+    return true
   }
 
   // Compute and store adaptive interval
@@ -318,7 +341,7 @@ export async function fetchSingleFeed(
 
   if (tasks.length === 0) {
     log.info(`Feed ${feed.name}: no new articles`)
-    return
+    return true
   }
 
   const total = tasks.length
@@ -353,12 +376,8 @@ export async function fetchSingleFeed(
     ),
   )
 
-  const completeEvent: FetchProgressEvent = { type: 'feed-complete', feed_id: feed.id }
-  markFeedDone(feed.id)
-  emitProgress(completeEvent)
-  onProgress?.(completeEvent)
-
   log.info(`Feed ${feed.name}: done`)
+  return true
 }
 
 // --- Main entry point ---

@@ -673,6 +673,92 @@ describe('fetchSingleFeed', () => {
     const count = getDb().prepare('SELECT COUNT(*) AS cnt FROM articles WHERE feed_id = ?').get(feed.id) as { cnt: number }
     expect(count.cnt).toBe(35)
   })
+
+  // Every way a fetch can end has to reach those who wait for its end
+  describe('end of the fetch', () => {
+    async function run(feed: Feed) {
+      const { fetchProgress } = await import('./fetcher.js')
+      const sent: unknown[] = []
+      const broadcast: unknown[] = []
+      const listener = (event: unknown) => broadcast.push(event)
+      fetchProgress.on('event', listener)
+      const error = await fetchSingleFeed(feed, event => sent.push(event)).then(() => null, (err: Error) => err)
+      fetchProgress.off('event', listener)
+      expect(broadcast).toEqual(sent)
+      return { sent, error }
+    }
+
+    it.each([
+      ['an HTTP error', () => mockResponse('Server Error', { status: 500 })],
+      ['a rate limit', () => mockResponse('', { status: 429 })],
+      ['a response that is not a feed', () => mockResponse('not a feed')],
+    ])('reports %s as failed, without the details', async (_name, respond) => {
+      const feed = seedFeed()
+      mockFetch.mockImplementation(async () => respond())
+
+      const { sent } = await run(feed)
+
+      expect(sent).toEqual([{ type: 'feed-complete', feed_id: feed.id, failed: true }])
+      expect(getFeedById(feed.id)!.last_error).toBeTruthy()
+    })
+
+    it('reports no new articles as complete', async () => {
+      const feed = seedFeed()
+      insertArticle({ feed_id: feed.id, title: 'Existing', url: 'https://example.com/existing', published_at: null })
+      const xml = rss20Xml('Test', [{ title: 'Existing', link: 'https://example.com/existing' }])
+      mockFetch.mockImplementation(async () => mockResponse(xml))
+
+      expect((await run(feed)).sent).toEqual([{ type: 'feed-complete', feed_id: feed.id }])
+    })
+
+    it('reports an unchanged feed (304) as complete', async () => {
+      const feed = seedFeed()
+      mockFetch.mockImplementation(async () => mockResponse('', { status: 304 }))
+
+      expect((await run(feed)).sent).toEqual([{ type: 'feed-complete', feed_id: feed.id }])
+    })
+
+    it('reports new articles as complete, once', async () => {
+      const feed = seedFeed()
+      const xml = rss20Xml('Test', [{ title: 'New', link: 'https://example.com/new' }])
+      mockFetch.mockImplementation(async (url: string | URL) => mockResponse(url.toString() === feed.rss_url ? xml : articleHtml()))
+
+      expect((await run(feed)).sent).toEqual([
+        { type: 'feed-articles-found', feed_id: feed.id, total: 1 },
+        { type: 'article-done', feed_id: feed.id, fetched: 1, total: 1 },
+        { type: 'feed-complete', feed_id: feed.id },
+      ])
+    })
+
+    it('reports an unexpected error as failed and still throws it', async () => {
+      const feed = seedFeed()
+      const { getDb } = await import('./db.js')
+      mockFetch.mockImplementation(async () => {
+        getDb().exec('ALTER TABLE feeds RENAME TO feeds_gone')
+        return mockResponse('Server Error', { status: 500 })
+      })
+
+      const { sent, error } = await run(feed)
+
+      expect(sent).toEqual([{ type: 'feed-complete', feed_id: feed.id, failed: true }])
+      expect(error).toBeInstanceOf(Error)
+    })
+
+    it('has a state from the start until after the end', async () => {
+      const { getFeedState } = await import('./fetcher.js')
+      const feed = seedFeed()
+      let during: unknown
+      mockFetch.mockImplementation(async () => {
+        during ??= { ...getFeedState(feed.id) }
+        return mockResponse('Server Error', { status: 500 })
+      })
+
+      await run(feed)
+
+      expect(during).toEqual({ total: 0, fetched: 0, done: false })
+      expect(getFeedState(feed.id)).toEqual({ total: 0, fetched: 0, done: true, failed: true })
+    })
+  })
 })
 
 // ==========================================================================

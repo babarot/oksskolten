@@ -202,28 +202,34 @@ describe('GET /api/feeds/:id/fetch-progress', () => {
     expect(replayEvents.find(e => e.type === 'article-done')).toBeUndefined()
   })
 
-  it('returns empty stream when no state exists', async () => {
-    mockGetFeedState.mockReturnValue(null)
+  it('replays a failed fetch and closes immediately', async () => {
+    mockGetFeedState.mockReturnValue({ total: 0, fetched: 0, done: true, failed: true })
 
-    // Close stream via feed-complete event
+    const res = await app.inject({ method: 'GET', url: '/api/feeds/42/fetch-progress' })
+
+    expect(parseSSE(res.body)).toEqual([{ type: 'feed-complete', feed_id: 42, failed: true }])
+  })
+
+  it('waits for the end of a fetch that has found nothing yet', async () => {
+    mockGetFeedState.mockReturnValue({ total: 0, fetched: 0, done: false })
     setTimeout(() => {
-      mockFetchProgress.emit('event', { type: 'feed-complete', feed_id: 42 })
+      mockFetchProgress.emit('event', { type: 'feed-complete', feed_id: 42, failed: true })
     }, 50)
 
-    const res = await app.inject({
-      method: 'GET',
-      url: '/api/feeds/42/fetch-progress',
-    })
+    const res = await app.inject({ method: 'GET', url: '/api/feeds/42/fetch-progress' })
 
-    expect(res.statusCode).toBe(200)
+    expect(parseSSE(res.body)).toEqual([{ type: 'feed-complete', feed_id: 42, failed: true }])
+  })
+
+  it('closes immediately when no fetch is running', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/feeds/42/fetch-progress' })
+
     expect(res.headers['content-type']).toBe('text/event-stream')
-    // Only the closing feed-complete event, no replay events
-    const events = parseSSE(res.body)
-    expect(events.filter(e => e.type !== 'feed-complete')).toHaveLength(0)
+    expect(parseSSE(res.body)).toEqual([{ type: 'feed-complete', feed_id: 42 }])
   })
 
   it('filters events by feed ID', async () => {
-    mockGetFeedState.mockReturnValue(null)
+    mockGetFeedState.mockReturnValue({ total: 0, fetched: 0, done: false })
 
     // Emit events for different feed IDs, then close
     setTimeout(() => {

@@ -373,6 +373,19 @@ describe('POST /api/feeds/:id/fetch', () => {
     expect(events.find(e => e.type === 'article-done')).toBeDefined()
   })
 
+  it('ends the stream when the fetch throws', async () => {
+    const feed = seedFeed({ rss_url: 'https://example.com/feed' })
+    mockFetchSingleFeed.mockImplementation(async (_feed: any, onEvent: (e: any) => void) => {
+      onEvent({ type: 'feed-complete', feed_id: feed.id, failed: true })
+      throw new Error('secret detail')
+    })
+
+    const res = await app.inject({ method: 'POST', url: `/api/feeds/${feed.id}/fetch` })
+
+    expect(parseSSE(res.body)).toEqual([{ type: 'feed-complete', feed_id: feed.id, failed: true }])
+    expect(res.body).not.toContain('secret detail')
+  }, 3000)
+
   it('returns 404 for non-existent feed', async () => {
     const res = await app.inject({
       method: 'POST',
