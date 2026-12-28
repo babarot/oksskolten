@@ -19,7 +19,8 @@ function formatRelativeDate(isoDate: string, locale: string): string {
   if (weeks < 5) return rtf.format(-weeks, 'week')
   const months = Math.floor(days / 30)
   if (months < 12) return rtf.format(-months, 'month')
-  const years = Math.floor(days / 365)
+  // 360-364 days is already 12 months, so keep it at 1 year instead of 0
+  const years = Math.max(1, Math.floor(days / 365))
   return rtf.format(-years, 'year')
 }
 
