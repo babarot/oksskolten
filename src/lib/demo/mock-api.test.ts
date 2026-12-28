@@ -191,3 +191,36 @@ describe('demo summary', () => {
     expect(await api.demoFetcher(`/api/articles/by-url?url=${encodeURIComponent(article.url)}`)).toMatchObject({ summary: article.summary })
   })
 })
+
+describe('demo article list', () => {
+  interface Page { articles: { id: number }[]; next_cursor?: string; has_more: boolean }
+  let api: typeof import('./mock-api')
+
+  beforeEach(async () => {
+    vi.resetModules()
+    api = await import('./mock-api')
+  })
+
+  it.each(['unread=1', ''])('goes on after the last article, whatever was read in between (%s)', async (filter) => {
+    const all = await api.demoFetcher(`/api/articles?${filter}&limit=100`) as Page
+    expect(all.has_more).toBe(false)
+    expect(all).not.toHaveProperty('next_cursor')
+
+    const ids: number[] = []
+    let cursor: string | undefined
+    do {
+      const page = await api.demoFetcher(`/api/articles?${filter}&limit=4${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`) as Page
+      ids.push(...page.articles.map(a => a.id))
+      await api.demoApiPost('/api/articles/batch-seen', { ids: page.articles.map(a => a.id) })
+      expect(page.next_cursor !== undefined).toBe(page.has_more)
+      cursor = page.next_cursor
+    } while (cursor)
+
+    expect(ids).toEqual(all.articles.map(a => a.id))
+    expect(ids.length).toBeGreaterThan(8)
+  })
+
+  it('has no cursor for likes, which are not in the order of dates', async () => {
+    expect(await api.demoFetcher('/api/articles?liked=1&limit=1')).not.toHaveProperty('next_cursor')
+  })
+})

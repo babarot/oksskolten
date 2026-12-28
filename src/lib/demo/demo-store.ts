@@ -4,6 +4,7 @@ import seedConversationsEn from './seed/en/conversations.json'
 import seedConversationsJa from './seed/ja/conversations.json'
 import { getLocale, dt } from './i18n'
 import { resolveTranslateTargetLang } from '../../../shared/lang'
+import { decodeArticleCursor, encodeArticleCursor, type ArticleCursor } from '../../../shared/article-cursor'
 import type { FeedWithCounts, ArticleListItem, ArticleDetail, Category } from '../../../shared/types'
 
 type DemoLocale = ReturnType<typeof getLocale>
@@ -267,14 +268,13 @@ export const demoStore = {
     read?: boolean
     limit?: number
     offset?: number
+    cursor?: string
   }) {
+    const time = (a: ArticleCursor) => a.published_at ? new Date(a.published_at).getTime() : 0
+    const byDate = (a: ArticleCursor, b: ArticleCursor) => time(b) - time(a) || a.id - b.id
     let result = articles
       .map(toArticleListItem)
-      .sort((a, b) => {
-        const da = a.published_at ? new Date(a.published_at).getTime() : 0
-        const db = b.published_at ? new Date(b.published_at).getTime() : 0
-        return db - da
-      })
+      .sort(byDate)
 
     if (params.feedId) result = result.filter(a => a.feed_id === params.feedId)
     if (params.categoryId) {
@@ -288,11 +288,17 @@ export const demoStore = {
 
     const total = result.length
     const limit = params.limit ?? 20
-    const offset = params.offset ?? 0
+    const cursor = params.cursor ? decodeArticleCursor(params.cursor) : null
+    const rest = cursor ? result.filter(a => byDate(a, cursor) > 0) : result.slice(params.offset ?? 0)
+    const page = rest.slice(0, limit)
+    const hasMore = page.length < rest.length
+    // As on the server, only lists it orders by date have a cursor
+    const hasCursor = hasMore && !params.liked && !params.read
     return {
-      articles: result.slice(offset, offset + limit),
+      articles: page,
       total,
-      has_more: offset + limit < total,
+      has_more: hasMore,
+      ...(hasCursor ? { next_cursor: encodeArticleCursor(page[page.length - 1]) } : {}),
     }
   },
 

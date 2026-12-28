@@ -4,6 +4,8 @@ export interface ArticlesResponse {
   articles: ArticleListItem[]
   total: number
   has_more: boolean
+  /** Where the next page starts. Absent in lists that are not ordered by date */
+  next_cursor?: string
   total_without_floor?: number
   total_all?: number
 }

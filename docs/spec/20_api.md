@@ -326,7 +326,7 @@ Accepts a file via `multipart/form-data` and bulk-registers feeds. An optional `
 
 Heavy aggregation fetched on demand for the individual feed view. `avg_content_length` is `AVG(LENGTH(full_text))` (articles with `full_text` = null are excluded). Returns `404` if the feed does not exist.
 
-**GET /api/articles** — List articles (sorted by `published_at IS NULL, published_at DESC`, NULLs last)
+**GET /api/articles** — List articles (sorted by `published_at DESC, id`, NULLs last)
 
 Query parameters:
 
@@ -340,7 +340,8 @@ Query parameters:
 | `read` | `"1"` | — | When specified, returns only read articles (`read_at IS NOT NULL`). For the `/history` route |
 | `sort` | `"score"` | — | When specified, sorts by score descending. When omitted, uses existing logic (liked→`liked_at DESC`, read→`read_at DESC`, otherwise→`published_at DESC`) |
 | `limit` | number | 20 | Number of items to fetch (max 100) |
-| `offset` | number | 0 | Offset |
+| `offset` | number | 0 | Offset. Ignored when `cursor` is given |
+| `cursor` | string | — | Continue after the page that returned this value as `next_cursor` |
 
 ```json
 // Response: 200
@@ -364,11 +365,21 @@ Query parameters:
     }
   ],
   "total": 42,
-  "has_more": true
+  "has_more": true,
+  "next_cursor": "1_2025-02-26T00:00:00Z"
 }
 ```
 
-`feed_name` is fetched via a JOIN with the `feeds` table. `has_more` is `true` when `offset + articles.length < total`. The frontend stops infinite scrolling when `has_more === false`.
+`feed_name` is fetched via a JOIN with the `feeds` table. `has_more` is `true` when more articles follow this page. The frontend stops infinite scrolling when `has_more === false`.
+
+**Paging**
+
+To read a list to its end, pass `next_cursor` back as `cursor`, with the same filters. The next page starts right after the last article of the previous one, even when articles were read, deleted or added in between. With `offset`, articles that leave the list in between (such as those read, with `unread=1`) make the next page skip as many. See [ADR-011](../adr/011-a-list-continues-after-its-last-article-not-at-an-offset.md).
+
+- `next_cursor` is present when `has_more` is `true` and the list is sorted by `published_at`. Lists with `sort=score`, `liked=1` or `read=1` have no cursor; use `offset`.
+- The content of the cursor is not part of the API and can change. Pass it back as it is (URL-encoded); do not build or parse one.
+- A cursor that is malformed, or given for a list that has none, returns `400`.
+- `total` and `total_without_floor` count the whole list on every page.
 
 **Smart Floor (Automatic Display Range Limiting)**
 

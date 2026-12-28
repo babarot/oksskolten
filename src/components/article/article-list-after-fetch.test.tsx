@@ -17,7 +17,13 @@ const server = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   /** The same for requests for one article */
   articleGate: null as Promise<void> | null,
+  /** Called with the articles of each list answer, after it is made */
+  onAnswer: null as ((articles: ArticleListItem[]) => void) | null,
 }))
+
+/** The server's order: newest first, then by id */
+const byDate = vi.hoisted(() => (a: Pick<ArticleListItem, 'id' | 'published_at'>, b: Pick<ArticleListItem, 'id' | 'published_at'>) =>
+  (b.published_at ?? '').localeCompare(a.published_at ?? '') || a.id - b.id)
 
 vi.mock('../../lib/fetcher', () => ({
   authHeaders: () => ({}),
@@ -36,10 +42,21 @@ vi.mock('../../lib/fetcher', () => ({
     const matching = server.articles
       .filter(a => !q.get('feed_id') || a.feed_id === Number(q.get('feed_id')))
       .filter(a => q.get('unread') !== '1' || a.seen_at == null)
-      .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''))
-    const offset = Number(q.get('offset'))
-    const articles = matching.slice(offset, offset + Math.min(Number(q.get('limit')), 100))
-    const response = { articles, total: matching.length, has_more: offset + articles.length < matching.length }
+      .filter(a => q.get('bookmarked') !== '1' || a.bookmarked_at != null)
+      .filter(a => q.get('liked') !== '1' || a.liked_at != null)
+      .sort(byDate)
+    const after = q.get('cursor') && JSON.parse(q.get('cursor')!)
+    const rest = after ? matching.filter(a => byDate(a, after) > 0) : matching.slice(Number(q.get('offset')))
+    const articles = rest.slice(0, Math.min(Number(q.get('limit')), 100))
+    const last = articles[articles.length - 1]
+    const has_more = articles.length < rest.length
+    const response = {
+      articles,
+      total: matching.length,
+      has_more,
+      ...(has_more && q.get('liked') !== '1' ? { next_cursor: JSON.stringify({ id: last.id, published_at: last.published_at }) } : {}),
+    }
+    server.onAnswer?.(articles)
     if (server.gate) await server.gate
     return response
   }),
@@ -185,8 +202,10 @@ describe('ArticleList after a feed fetch', () => {
     server.requests = []
     server.gate = null
     server.articleGate = null
+    server.onAnswer = null
     settings.articleOpenMode = 'page'
     settings.autoMarkRead = 'off'
+    settings.categoryUnreadOnly = 'off'
     vi.mocked(markSeenOnServer).mockClear()
     vi.mocked(apiPatch).mockImplementation(() => Promise.resolve())
     observed = new Map()
@@ -267,8 +286,6 @@ describe('ArticleList after a feed fetch', () => {
     await runFetch()
     await waitFor(() => expect(shownIds()).toEqual(range(63, 21)))
 
-    await scrollToEnd()
-    await waitFor(() => expect(shownIds()).toEqual(range(63, 4)))
     await scrollToEnd()
     await waitFor(() => expect(shownIds()).toEqual(range(63, 1)))
   })
@@ -364,11 +381,12 @@ describe('ArticleList after a feed fetch', () => {
     fireEvent.keyDown(document.body, { key: 'j' })
     fireEvent.keyDown(document.body, { key: 'b' })
     expect(await screen.findByText('Article 65 (bookmarked)')).toBeTruthy()
-    // Two pages, since the first one only repeats articles
-    await scrollToEnd()
+    server.requests = []
     await scrollToEnd()
 
-    await waitFor(() => expect(shownIds()).toEqual(range(65, 6)))
+    await waitFor(() => expect(shownIds()).toEqual(range(65, 1)))
+    // Only the next page: the ones loaded before are not loaded again
+    expect(server.requests).toHaveLength(1)
     expect(screen.getByText('Article 65 (bookmarked)')).toBeTruthy()
   })
 
@@ -405,8 +423,7 @@ describe('ArticleList after a feed fetch', () => {
     // Loading the list again would drop the articles read since
     expect(server.requests).toEqual([])
     await scrollToEnd()
-    await scrollToEnd()
-    await waitFor(() => expect(shownIds()).toEqual(range(65, 6)))
+    await waitFor(() => expect(shownIds()).toEqual(range(65, 1)))
     expect(screen.getByText(title)).toBeTruthy()
   })
 
@@ -463,7 +480,7 @@ describe('ArticleList after a feed fetch', () => {
   })
 
   it('does not reload bookmarks, which a fetch adds nothing to', async () => {
-    server.articles = [article(1)]
+    server.articles = [article(1, { bookmarked_at: '2026-01-02' })]
     renderList('/bookmarks')
     await waitFor(() => expect(shownIds()).toEqual([1]))
     const before = server.requests.length
@@ -534,5 +551,129 @@ describe('ArticleList after a feed fetch', () => {
 
     await waitFor(() => expect(shownIds()).toEqual([2, 1]))
     expect(page.scrollTop).toBe(0)
+  })
+
+  describe('going on to the next page', () => {
+    const markSeen = (ids: number[]) => {
+      for (const a of server.articles) if (ids.includes(a.id)) a.seen_at ??= '2026-01-02T00:00:00Z'
+    }
+
+    it.each(['/inbox', '/categories/1'])('shows every unread article of %s, whatever was read before it', async (path) => {
+      settings.categoryUnreadOnly = 'on'
+      server.articles = range(70, 1).map(id => article(id))
+      renderList(path)
+      await waitFor(() => expect(shownIds()).toHaveLength(20))
+      markSeen([70, 65, 60, 51])
+      await scrollToEnd()
+      await waitFor(() => expect(shownIds()).toHaveLength(40))
+      markSeen(range(50, 31))
+      await scrollToEnd()
+      await waitFor(() => expect(shownIds()).toHaveLength(60))
+      await scrollToEnd()
+
+      await waitFor(() => expect(shownIds()).toEqual(range(70, 1)))
+    })
+
+    it('reaches every unread article with the keyboard', async () => {
+      settings.articleOpenMode = 'overlay'
+      server.articles = range(50, 1).map(id => article(id))
+      renderList('/inbox')
+      await waitFor(() => expect(shownIds()).toHaveLength(20))
+
+      const opened: number[] = []
+      for (let i = 0; i < 50; i++) {
+        await act(async () => { fireEvent.keyDown(document.body, { key: 'j' }) })
+        const id = Number(document.querySelector<HTMLElement>('[data-article-id][aria-selected=true]')!.dataset.articleId)
+        opened.push(id)
+        markSeen([id]) // opening an article marks it as read
+      }
+
+      expect(opened).toEqual(range(50, 1))
+    })
+
+    it('shows every unread article when some are read while a fetch adds new ones', async () => {
+      server.articles = range(260, 1).map(id => article(id))
+      renderList('/inbox')
+      await waitFor(() => expect(shownIds()).toHaveLength(20))
+      for (const count of [40, 60, 80, 100, 120]) {
+        await scrollToEnd()
+        await waitFor(() => expect(shownIds()).toHaveLength(count))
+      }
+
+      // More than one request is needed to bring the list up to date; articles are read in between
+      server.articles.push(article(261), article(262), article(1000, { published_at: article(150).published_at }))
+      server.onAnswer = () => { markSeen(range(255, 236)); server.onAnswer = null }
+      await runFetch()
+      await waitFor(() => expect(shownIds()).toHaveLength(123))
+      while (shownIds().length < 263) {
+        const before = shownIds().length
+        await scrollToEnd()
+        await waitFor(() => expect(shownIds().length).toBeGreaterThan(before))
+      }
+
+      expect(new Set(shownIds())).toEqual(new Set([1000, ...range(262, 1)]))
+      expect(shownIds().indexOf(1000)).toBe(shownIds().indexOf(150) + 1)
+    })
+
+    it('shows every bookmark after one on the first page was taken back', async () => {
+      server.articles = range(50, 1).map(id => article(id, { bookmarked_at: '2026-01-02' }))
+      vi.mocked(apiPatch).mockImplementation(async () => { server.articles.find(a => a.id === 50)!.bookmarked_at = null })
+      renderList('/bookmarks')
+      await waitFor(() => expect(shownIds()).toHaveLength(20))
+      await scrollToEnd()
+      await waitFor(() => expect(shownIds()).toHaveLength(40))
+      fireEvent.keyDown(document.body, { key: 'j' })
+      await act(async () => { fireEvent.keyDown(document.body, { key: 'b' }) })
+      await scrollToEnd()
+
+      await waitFor(() => expect(shownIds()).toEqual(range(49, 1)))
+    })
+
+    it('goes on by offset where the server gives no cursor', async () => {
+      server.articles = range(30, 1).map(id => article(id, { liked_at: '2026-01-02' }))
+      renderList('/likes')
+      await waitFor(() => expect(shownIds()).toHaveLength(20))
+      await scrollToEnd()
+
+      await waitFor(() => expect(shownIds()).toEqual(range(30, 1)))
+    })
+
+    /** The list with its first three pages loaded; the later ones are cached under a cursor */
+    async function renderThreePages(path: string) {
+      server.articles = range(100, 1).map(id => article(id))
+      renderList(path)
+      await waitFor(() => expect(shownIds()).toHaveLength(20))
+      for (const count of [40, 60]) {
+        await scrollToEnd()
+        await waitFor(() => expect(shownIds()).toHaveLength(count))
+      }
+    }
+
+    it('does not load a later page again after a bookmark was set on it', async () => {
+      await renderThreePages('/feeds/1')
+      for (let i = 0; i < 25; i++) fireEvent.keyDown(document.body, { key: 'j' })
+      await act(async () => { fireEvent.keyDown(document.body, { key: 'b' }) })
+      expect(await screen.findByText('Article 76 (bookmarked)')).toBeTruthy()
+
+      server.requests = []
+      await scrollToEnd()
+      await waitFor(() => expect(shownIds()).toHaveLength(80))
+      expect(server.requests).toHaveLength(1)
+      expect(screen.getByText('Article 76 (bookmarked)')).toBeTruthy()
+    })
+
+    it('does not load a later page again after a fetch added an article to it', async () => {
+      await renderThreePages('/inbox')
+      markSeen([90, 70, 50])
+      server.articles.push(article(1000, { published_at: article(55).published_at }))
+      await runFetch()
+      await waitFor(() => expect(shownIds()).toHaveLength(61))
+
+      server.requests = []
+      await scrollToEnd()
+      await waitFor(() => expect(shownIds()).toHaveLength(81))
+      expect(server.requests).toHaveLength(1)
+      expect(shownIds()).toEqual([...range(100, 55), 1000, ...range(54, 21)])
+    })
   })
 })

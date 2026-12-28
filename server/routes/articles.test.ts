@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupTestDb } from '../__tests__/helpers/testDb.js'
 import { buildApp } from '../__tests__/helpers/buildApp.js'
-import { createFeed, createCategory, insertArticle, markArticleSeen, getArticleById, upsertSetting } from '../db.js'
+import { createFeed, createCategory, insertArticle, markArticleSeen, markArticleLiked, recordArticleRead, deleteArticle, getArticleById, upsertSetting } from '../db.js'
 import type { FastifyInstance } from 'fastify'
 
 // ---------------------------------------------------------------------------
@@ -389,6 +389,111 @@ describe('GET /api/articles boundary values', () => {
 
     const res = await app.inject({ method: 'GET', url: '/api/articles?limit=abc&offset=xyz' })
     expect(res.statusCode).toBe(200)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Paging with a cursor
+// ---------------------------------------------------------------------------
+
+describe('GET /api/articles?cursor', () => {
+  interface Page { articles: { id: number }[]; total: number; has_more: boolean; next_cursor?: string; total_without_floor?: number }
+
+  async function get(query: string): Promise<Page> {
+    const res = await app.inject({ method: 'GET', url: `/api/articles?${query}` })
+    expect(res.statusCode).toBe(200)
+    return res.json()
+  }
+
+  /** Follow next_cursor to the end; `onPage` runs after each page */
+  async function readAll(query: string, onPage: (page: Page) => void = () => {}) {
+    const ids: number[] = []
+    let cursor: string | undefined
+    do {
+      const page = await get(query + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''))
+      expect(page.next_cursor !== undefined).toBe(page.has_more)
+      ids.push(...page.articles.map(a => a.id))
+      cursor = page.next_cursor
+      onPage(page)
+    } while (cursor)
+    return ids
+  }
+
+  const minute = (n: number) => new Date(Date.UTC(2025, 0, 1, 0, n)).toISOString()
+
+  it('returns every unread article when the ones of each page are read before the next', async () => {
+    const feed = seedFeed()
+    const ids = Array.from({ length: 11 }, (_, i) => seedArticle(feed.id, { published_at: minute(60 - i) }))
+
+    const read = await readAll('unread=1&limit=3', page => page.articles.forEach(a => markArticleSeen(a.id, true)))
+
+    expect(read).toEqual(ids)
+  })
+
+  it('goes on after articles with the same date, an empty date and no date', async () => {
+    const feed = seedFeed()
+    const dates = [null, '', minute(1), minute(2), minute(1), '', null, minute(1), null, minute(1)]
+    const ids = dates.map(published_at => seedArticle(feed.id, { published_at }))
+    const expected = [3, 2, 4, 7, 9, 1, 5, 0, 6, 8].map(i => ids[i])
+
+    expect(await readAll('limit=100')).toEqual(expected)
+    for (const limit of [1, 2, 3]) expect(await readAll(`limit=${limit}`)).toEqual(expected)
+  })
+
+  it('goes on when the article the cursor was made from is gone', async () => {
+    const feed = seedFeed()
+    const ids = Array.from({ length: 4 }, (_, i) => seedArticle(feed.id, { published_at: minute(60 - i) }))
+    const { next_cursor } = await get('limit=2')
+    deleteArticle(ids[1])
+
+    const { articles } = await get(`limit=2&cursor=${encodeURIComponent(next_cursor!)}`)
+    expect(articles.map(a => a.id)).toEqual(ids.slice(2))
+  })
+
+  it('keeps the totals and the floor of the whole list on every page', async () => {
+    const feed = seedFeed()
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString()
+    // 25 within the floor (the last 7 days), 5 below it
+    const ids = Array.from({ length: 30 }, (_, i) => seedArticle(feed.id, { published_at: daysAgo(i < 25 ? i / 10 : 30 + i) }))
+    for (const id of ids) markArticleSeen(id, true)
+
+    const totals: unknown[] = []
+    const read = await readAll(`feed_id=${feed.id}&limit=10`, p => totals.push([p.total, p.total_without_floor]))
+
+    expect(read).toEqual(ids.slice(0, 25))
+    expect(totals).toEqual([[25, 30], [25, 30], [25, 30]])
+    expect(await readAll(`feed_id=${feed.id}&limit=10&no_floor=1`)).toEqual(ids)
+  })
+
+  it('takes the place of offset', async () => {
+    const feed = seedFeed()
+    const ids = Array.from({ length: 5 }, (_, i) => seedArticle(feed.id, { published_at: minute(60 - i) }))
+    const { next_cursor } = await get('limit=2')
+
+    const page = await get(`limit=2&offset=2&cursor=${encodeURIComponent(next_cursor!)}`)
+    expect(page.articles.map(a => a.id)).toEqual(ids.slice(2, 4))
+    expect((await get('limit=2&offset=2')).articles.map(a => a.id)).toEqual(ids.slice(2, 4))
+  })
+
+  it.each(['sort=score', 'liked=1', 'read=1'])('has no cursor for a list in another order (%s)', async (query) => {
+    const feed = seedFeed()
+    for (let i = 0; i < 3; i++) {
+      const id = seedArticle(feed.id)
+      markArticleLiked(id, true)
+      recordArticleRead(id)
+    }
+
+    const page = await get(`${query}&limit=2`)
+    expect(page.has_more).toBe(true)
+    expect(page).not.toHaveProperty('next_cursor')
+    const { next_cursor } = await get('limit=2')
+    const res = await app.inject({ method: 'GET', url: `/api/articles?${query}&cursor=${encodeURIComponent(next_cursor!)}` })
+    expect(res.statusCode).toBe(400)
+  })
+
+  it.each(['abc', '-1', '1x', '_2025-01-01'])('refuses a cursor it did not make (%s)', async (cursor) => {
+    const res = await app.inject({ method: 'GET', url: `/api/articles?cursor=${cursor}` })
+    expect(res.statusCode).toBe(400)
   })
 })
 
