@@ -20,8 +20,7 @@ interface UseAddFetchedArticlesOpts {
   enabled: boolean
   /** Identifies the list; changes with the feed and the filters */
   listKey: string
-  buildUrl: (offset: number, limit: number) => string
-  pageSize: number
+  buildUrl: (limit: number, start: { offset: number } | { cursor: string }) => string
   pages: ArticlesResponse[] | undefined
   isValidating: boolean
   /** Load the list again from the server */
@@ -95,30 +94,30 @@ export function useAddFetchedArticles(opts: UseAddFetchedArticlesOpts) {
  * article: new ones above it move it further down. All of it when there is no more to load.
  */
 async function loadFromStart(
-  { buildUrl, pageSize }: UseAddFetchedArticlesOpts,
+  { buildUrl }: UseAddFetchedArticlesOpts,
   pages: ArticlesResponse[],
 ): Promise<ArticlesResponse> {
   const lastPage = pages[pages.length - 1]
   const loaded = pages.flatMap(page => page.articles)
-  // The next page starts at this offset, so everything before it has to be here
-  const minCount = Math.max(pages.length * pageSize, loaded.length)
   const lastDate = loaded[loaded.length - 1].published_at ?? ''
   const isPastLast = (a: ArticlesResponse['articles'][number]) => (a.published_at ?? '') < lastDate
 
   const articles: ArticlesResponse['articles'] = []
+  let cursor: string | undefined
   for (;;) {
-    const response: ArticlesResponse = await fetcher(buildUrl(articles.length, MAX_LIMIT))
+    const response: ArticlesResponse = await fetcher(buildUrl(MAX_LIMIT, cursor ? { cursor } : { offset: articles.length }))
     articles.push(...response.articles)
     if (!response.has_more || response.articles.length === 0) {
       return { ...response, articles: lastPage.has_more ? trim(articles) : articles }
     }
-    if (lastPage.has_more && articles.length >= minCount && isPastLast(articles[articles.length - 1])) {
+    if (lastPage.has_more && isPastLast(articles[articles.length - 1])) {
       return { ...response, articles: trim(articles) }
     }
+    cursor = response.next_cursor
   }
 
-  // The rest comes with the next pages
+  // The rest comes with the next pages, which start after the last article
   function trim(all: ArticlesResponse['articles']) {
-    return all.filter((a, i) => i < minCount || !isPastLast(a))
+    return all.filter(a => !isPastLast(a))
   }
 }

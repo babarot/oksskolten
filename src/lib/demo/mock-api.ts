@@ -111,6 +111,7 @@ export async function demoFetcher(url: string): Promise<unknown> {
       read: params.get('read') === '1',
       limit: Number(params.get('limit')) || 20,
       offset: Number(params.get('offset')) || 0,
+      cursor: params.get('cursor') ?? undefined,
     })
   }
 

@@ -61,7 +61,7 @@ Global shortcuts are managed by `useGlobalShortcuts` hook in `src/hooks/use-glob
 | Item | Approach |
 |---|---|
 | Library | SWR |
-| Pagination | Infinite scroll (`useSWRInfinite`, `limit=20` per page) |
+| Pagination | Infinite scroll (`useSWRInfinite`, `limit=20` per page). Each page continues from the `next_cursor` of the previous one; likes and history, which have none, use `offset` |
 | Display range limit | Smart Floor — For feed/category views, adopts whichever range contains the most articles among three candidates: "last 1 week", "latest 20 articles", and "up to the oldest unread". Skipped if fewer than 20 articles exist. Not applied to Inbox/Bookmarks/Likes/History/Clips |
 | Show older articles | When Smart Floor hides articles, a "show older articles (N)" button appears at the end of the list. Clicking it re-fetches with `no_floor=1` to show all articles |
 | Scroll stop condition | Stops when response `has_more === false` |

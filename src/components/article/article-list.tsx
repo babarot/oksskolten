@@ -81,8 +81,8 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
   const isGridLayout = layout === 'card' || layout === 'magazine'
   const { t } = useI18n()
   const { progress, startFeedFetch } = useFetchProgressContext()
-  const { mutate: globalMutate } = useSWRConfig()
-  const buildUrl = (offset: number, limit: number) => {
+  const { mutate: globalMutate, cache } = useSWRConfig()
+  const buildUrl = (limit: number, start: { offset: number } | { cursor: string }) => {
     const params = new URLSearchParams()
     if (feedId) params.set('feed_id', String(feedId))
     if (categoryId) params.set('category_id', String(categoryId))
@@ -92,12 +92,17 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
     if (readOnly) params.set('read', '1')
     if (noFloor) params.set('no_floor', '1')
     params.set('limit', String(limit))
-    params.set('offset', String(offset))
+    if ('cursor' in start) params.set('cursor', start.cursor)
+    else params.set('offset', String(start.offset))
     return `/api/articles?${params.toString()}`
   }
-  const getPageKey = (pageIndex: number) => buildUrl(pageIndex * PAGE_SIZE, PAGE_SIZE)
-  const getKey = (pageIndex: number, previousPageData: ArticlesResponse | null) =>
-    previousPageData && !previousPageData.has_more ? null : getPageKey(pageIndex)
+  // Goes on after the last article of the previous page. An offset would skip as many unread articles
+  // as were read since that page was loaded (ADR-011).
+  const getKey = (pageIndex: number, previousPageData: ArticlesResponse | null) => {
+    if (previousPageData && !previousPageData.has_more) return null
+    const cursor = previousPageData?.next_cursor
+    return buildUrl(PAGE_SIZE, cursor ? { cursor } : { offset: pageIndex * PAGE_SIZE })
+  }
 
   const { data, error, size, setSize, isLoading, isValidating, mutate } = useSWRInfinite<ArticlesResponse>(
     getKey,
@@ -115,7 +120,7 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
   // Write both, or a later change to the list would undo this one.
   const setPages = (pages: ArticlesResponse[]) => {
     pages.forEach((page, i) => {
-      if (page !== data?.[i]) void globalMutate(getPageKey(i), page, { revalidate: false })
+      if (page !== data?.[i]) void globalMutate(getKey(i, pages[i - 1] ?? null), page, { revalidate: false })
     })
     void mutate(pages, { revalidate: false })
   }
@@ -127,13 +132,18 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
       ...page,
       articles: page.articles.map(a => a.id === articleId ? { ...a, bookmarked_at: value } : a),
     })
-    data?.forEach((_, i) => {
-      void globalMutate(getPageKey(i), (page: ArticlesResponse | undefined) => page && update(page), { revalidate: false })
-    })
+    let previous: ArticlesResponse | null = null
+    for (let i = 0; ; i++) {
+      const key = getKey(i, previous)
+      const page = key ? cache.get(key)?.data as ArticlesResponse | undefined : undefined
+      if (!page) break
+      void globalMutate(key, update(page), { revalidate: false })
+      previous = page
+    }
     void globalMutate(unstable_serialize(getKey), (pages: ArticlesResponse[] | undefined) => pages?.map(update), { revalidate: false })
   }
 
-  // Articles added at the top push the rest into later pages, so a page loaded after that repeats some
+  // A page can repeat articles that a fetch added, or that moved while the pages were loaded by offset
   const articles = useMemo(() => {
     const byId = new Map<number, ArticleListItem>()
     for (const page of data ?? []) {
@@ -154,9 +164,8 @@ export const ArticleList = forwardRef<ArticleListHandle, ArticleListProps>(funct
   const keepScrollPosition = useKeepScrollPosition(listRef, articles)
   useAddFetchedArticles({
     enabled: !isCollectionView,
-    listKey: getPageKey(0),
+    listKey: buildUrl(PAGE_SIZE, { offset: 0 }),
     buildUrl,
-    pageSize: PAGE_SIZE,
     pages: data,
     isValidating,
     reload: () => mutate(),

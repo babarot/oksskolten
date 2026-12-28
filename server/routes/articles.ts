@@ -6,6 +6,7 @@ import { logger } from '../logger.js'
 const log = logger.child('search')
 import {
   getArticles,
+  isArticleListByDate,
   getArticleByUrl,
   getArticleById,
   getArticlesByIds,
@@ -24,6 +25,7 @@ import {
   getDb,
   type ArticleDetail,
 } from '../db.js'
+import { decodeArticleCursor } from '../../shared/article-cursor.js'
 import type { MeiliArticleDoc } from '../search/client.js'
 import { buildMeiliFilter, meiliSearch } from '../search/client.js'
 import { isSearchReady, syncArticleToSearch } from '../search/sync.js'
@@ -61,6 +63,7 @@ const ArticlesQuery = z.object({
   no_floor: z.string().optional(),
   limit: coerceOptionalNumber,
   offset: coerceOptionalNumber,
+  cursor: z.string().optional(),
 })
 
 const SearchQuery = z.object({
@@ -222,10 +225,19 @@ export async function articleRoutes(api: FastifyInstance): Promise<void> {
     const sort = query.sort === 'score' ? 'score' as const : undefined
     const noFloor = query.no_floor === '1'
 
+    const cursor = query.cursor ? decodeArticleCursor(query.cursor) : undefined
+    if (cursor === null) {
+      reply.status(400).send({ error: 'Invalid cursor' })
+      return
+    }
+    if (cursor && !isArticleListByDate({ sort, liked, read })) {
+      reply.status(400).send({ error: 'cursor works only for lists sorted by published_at' })
+      return
+    }
+
     const isClipFeed = feedId != null && getClipFeed()?.id === feedId
     const smartFloor = !noFloor && !isClipFeed && !unread && !bookmarked && !liked && !read
-    const { articles, total, totalWithoutFloor } = getArticles({ feedId, categoryId, unread, bookmarked, liked, read, sort, limit, offset, smartFloor })
-    const hasMore = offset + articles.length < total
+    const { articles, total, hasMore, nextCursor, totalWithoutFloor } = getArticles({ feedId, categoryId, unread, bookmarked, liked, read, sort, limit, offset, cursor, smartFloor })
 
     // When unread filter yields 0 results, return total article count (without unread filter)
     // so the UI can distinguish "no articles" from "all read"
@@ -235,7 +247,7 @@ export async function articleRoutes(api: FastifyInstance): Promise<void> {
       totalAll = allResult.total
     }
 
-    reply.send({ articles, total, has_more: hasMore, ...(totalWithoutFloor != null ? { total_without_floor: totalWithoutFloor } : {}), ...(totalAll != null ? { total_all: totalAll } : {}) })
+    reply.send({ articles, total, has_more: hasMore, ...(nextCursor != null ? { next_cursor: nextCursor } : {}), ...(totalWithoutFloor != null ? { total_without_floor: totalWithoutFloor } : {}), ...(totalAll != null ? { total_all: totalAll } : {}) })
   })
 
   api.get('/api/articles/search', async (request, reply) => {

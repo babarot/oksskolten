@@ -1,5 +1,6 @@
 import { getDb, runNamed, getNamed, allNamed } from './connection.js'
 import { normalizeUrl } from '../../shared/url.js'
+import { encodeArticleCursor, type ArticleCursor } from '../../shared/article-cursor.js'
 import type { Article, ArticleListItem, ArticleDetail } from './types.js'
 import type { MeiliArticleDoc } from '../search/client.js'
 import { syncArticleToSearch, deleteArticleFromSearch, deleteArticlesFromSearch, syncArticleScoreToSearch, syncArticleFiltersToSearch } from '../search/sync.js'
@@ -89,6 +90,11 @@ export function recalculateScores(): { updated: number } {
 
 // --- Article list queries ---
 
+/** Whether getArticles orders the list by date. Only then can it go on from a cursor. */
+export function isArticleListByDate(opts: { sort?: 'score'; liked?: boolean; read?: boolean }): boolean {
+  return opts.sort !== 'score' && !opts.liked && !opts.read
+}
+
 export function getArticles(opts: {
   feedId?: number
   categoryId?: number
@@ -99,8 +105,10 @@ export function getArticles(opts: {
   sort?: 'score'
   limit: number
   offset: number
+  /** Go on after this place instead of at `offset`. Only for lists ordered by date. */
+  cursor?: ArticleCursor
   smartFloor?: boolean
-}): { articles: ArticleListItem[]; total: number; totalWithoutFloor?: number } {
+}): { articles: ArticleListItem[]; total: number; hasMore: boolean; nextCursor?: string; totalWithoutFloor?: number } {
   const conditions: string[] = []
   const params: Record<string, unknown> = {}
 
@@ -179,9 +187,11 @@ export function getArticles(opts: {
     : undefined
 
   const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : ''
-  const orderBy = opts.sort === 'score'
-    ? 'a.score DESC, a.published_at DESC'
-    : opts.liked ? 'a.liked_at DESC' : opts.read ? 'a.read_at DESC' : 'a.published_at DESC'
+  const isByDate = isArticleListByDate(opts)
+  // The id makes the order the same every time, which the cursor relies on
+  const orderBy = isByDate
+    ? 'a.published_at DESC, a.id'
+    : opts.sort === 'score' ? 'a.score DESC, a.published_at DESC' : opts.liked ? 'a.liked_at DESC' : 'a.read_at DESC'
 
   const totalRow = getNamed<{ cnt: number }>(`
     SELECT COUNT(*) AS cnt FROM active_articles a ${where}
@@ -192,6 +202,17 @@ export function getArticles(opts: {
     ? getNamed<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM active_articles a ${baseWhere}`, params).cnt
     : undefined
 
+  // Not part of `conditions`: the counts are those of the whole list
+  const { cursor } = opts
+  const afterCursor = !cursor ? null
+    : cursor.published_at === null
+      ? '(a.published_at IS NULL AND a.id > @_cursorId)'
+      : '(a.published_at < @_cursorDate OR (a.published_at = @_cursorDate AND a.id > @_cursorId) OR a.published_at IS NULL)'
+  if (cursor) {
+    params._cursorId = cursor.id
+    if (cursor.published_at !== null) params._cursorDate = cursor.published_at
+  }
+
   const articles = allNamed<ArticleListItem>(`
     SELECT a.id, a.feed_id, f.name AS feed_name,
            a.title, a.url, a.published_at, a.lang, a.summary, a.excerpt, a.og_image, a.seen_at, a.read_at, a.bookmarked_at, a.liked_at,
@@ -199,12 +220,22 @@ export function getArticles(opts: {
            (SELECT COUNT(*) FROM article_similarities WHERE article_id = a.id) AS similar_count
     FROM active_articles a
     JOIN feeds f ON a.feed_id = f.id
-    ${where}
+    ${afterCursor ? `WHERE ${[...conditions, afterCursor].join(' AND ')}` : where}
     ORDER BY ${orderBy}
     LIMIT @_limit OFFSET @_offset
-  `, { ...params, _limit: Number(opts.limit), _offset: Number(opts.offset) })
+  `, {
+    ...params,
+    // With a cursor the total does not tell whether more follow, so read one more
+    _limit: Number(opts.limit) + (cursor ? 1 : 0),
+    _offset: cursor ? 0 : Number(opts.offset),
+  })
 
-  return { articles, total, ...(totalWithoutFloor != null && totalWithoutFloor > total ? { totalWithoutFloor } : {}) }
+  const hasMore = cursor ? articles.length > opts.limit : opts.offset + articles.length < total
+  if (cursor) articles.splice(opts.limit)
+  const last = articles.at(-1)
+  const nextCursor = isByDate && hasMore && last ? encodeArticleCursor(last) : undefined
+
+  return { articles, total, hasMore, ...(nextCursor != null ? { nextCursor } : {}), ...(totalWithoutFloor != null && totalWithoutFloor > total ? { totalWithoutFloor } : {}) }
 }
 
 export function getArticleByUrl(url: string): ArticleDetail | undefined {
