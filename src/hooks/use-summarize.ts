@@ -15,6 +15,8 @@ export function useSummarize(
   metrics: ReturnType<typeof useMetrics>,
 ) {
   const [summary, setSummary] = useState<string | null>(null)
+  // The summary made here, as opposed to one that came with the article
+  const [newSummary, setNewSummary] = useState<{ text: string } | null>(null)
 
   useEffect(() => {
     if (article) setSummary(article.summary)
@@ -22,7 +24,10 @@ export function useSummarize(
 
   const options = useMemo(() => ({
     ...STREAMING_OPTIONS,
-    onComplete: (text: string) => setSummary(text),
+    onComplete: (text: string) => {
+      setSummary(text)
+      setNewSummary({ text })
+    },
   }), [])
 
   const { processing: summarizing, streamingText, streamingHtml, error, run } =
@@ -36,5 +41,5 @@ export function useSummarize(
     return sanitizeHtml(html)
   }, [summary])
 
-  return { summary, summarizing, streamingText, handleSummarize, summaryHtml, streamingHtml, error }
+  return { summary, newSummary, summarizing, streamingText, handleSummarize, summaryHtml, streamingHtml, error }
 }

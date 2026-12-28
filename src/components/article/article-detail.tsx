@@ -1,13 +1,13 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import useSWR from 'swr'
 import { renderMarkdown } from '../../lib/markdown'
 import { sanitizeHtml } from '../../lib/sanitize'
-import { fetcher, apiPost } from '../../lib/fetcher'
+import { apiPost } from '../../lib/fetcher'
 import { queueSeenIds } from '../../lib/offlineQueue'
 import { useSWRConfig } from 'swr'
 import { trackRead } from '../../lib/readTracker'
 import { useArticleActions } from '../../hooks/use-article-actions'
+import { useArticleByUrl } from '../../hooks/use-article-by-url'
 import { useI18n } from '../../lib/i18n'
 import { useRewriteInternalLinks } from '../../hooks/use-rewrite-internal-links'
 import { ImageLightbox } from '../ui/image-lightbox'
@@ -28,7 +28,6 @@ import { ArticleSummarySection } from './article-summary-section'
 import { ArticleTranslationBanner } from './article-translation-banner'
 import { ArticleContentBody } from './article-content-body'
 import { ArticleSimilarBanner } from './article-similar-banner'
-import type { ArticleDetail as ArticleDetailData } from '../../../shared/types'
 
 interface ArticleDetailProps {
   articleUrl: string
@@ -40,7 +39,7 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
   const navigate = useNavigate()
   const { t, tError, isKeyNotSetError, locale } = useI18n()
   const articleKey = `/api/articles/by-url?url=${encodeURIComponent(articleUrl)}`
-  const { data: article, error, mutate } = useSWR<ArticleDetailData>(articleKey, fetcher)
+  const { article, error, mutate } = useArticleByUrl(articleKey)
   const { mutate: globalMutate } = useSWRConfig()
 
   const { targetLang, reportTranslatedLang } = useTranslateTargetLang()
@@ -50,39 +49,38 @@ export function ArticleDetail({ articleUrl, enableZapNavigation = false }: Artic
   const articleRef = useRef<HTMLElement>(null)
 
   const metrics = useMetrics()
-  const { summary, summarizing, streamingText, handleSummarize, summaryHtml, streamingHtml, error: summarizeError } = useSummarize(article, metrics)
+  const { summary, newSummary, summarizing, streamingText, handleSummarize, summaryHtml, streamingHtml, error: summarizeError } = useSummarize(article, metrics)
   // Only pass translation to the hook if it is in the target language; stale translations are treated as absent
   const isTranslationCurrent = article?.translated_lang === targetLang
   const translateInput = useMemo(() =>
     article ? { id: article.id, full_text_translated: isTranslationCurrent ? article.full_text_translated : null } : undefined,
     [article, isTranslationCurrent],
   )
-  const { viewMode, setViewMode, translating, translatingText, fullTextTranslated, newTranslationLang, handleTranslate, translatingHtml, error: translateError } = useTranslate(translateInput, metrics, targetLang, reportTranslatedLang)
+  const { viewMode, setViewMode, translating, translatingText, fullTextTranslated, newTranslation, handleTranslate, translatingHtml, error: translateError } = useTranslate(translateInput, metrics, targetLang, reportTranslatedLang)
   const {
     isBookmarked, isLiked, archivingImages, deleteConfirmOpen, setDeleteConfirmOpen,
     toggleBookmark, toggleLike, handleArchiveImages, handleDelete,
   } = useArticleActions(article, articleKey)
   const chat = useChatInline(article?.id ?? 0)
 
-  // The chat can translate or summarize the article, so fetch it again after each answer.
-  // Not a revalidation: when that fails, SWR sets `error` and the article being read would go away.
-  const refreshArticle = useCallback(() => {
-    globalMutate(articleKey, fetcher(articleKey), { revalidate: false })
-      .catch((err) => console.warn('Failed to refresh article:', err))
-  }, [articleKey, globalMutate])
+  // The chat can translate or summarize the article, so fetch it again after each answer
+  const refreshArticle = useCallback(() => { void mutate() }, [mutate])
 
-  // Sync translation/summary back into SWR cache so it persists across navigations
+  // Put a translation or summary made here into the SWR cache so it persists across navigations, and
+  // fetch the article again so that the copy saved by the service worker has it after a reload.
+  // Only what was made here: the hooks also take over what the server returns, and writing that back
+  // would start another request, without end when the server has a different text.
   useEffect(() => {
-    if (fullTextTranslated && article && article.full_text_translated !== fullTextTranslated) {
-      void mutate({ ...article, full_text_translated: fullTextTranslated, translated_lang: newTranslationLang ?? targetLang }, false)
+    if (newTranslation && article) {
+      void mutate({ ...article, full_text_translated: newTranslation.text, translated_lang: newTranslation.lang ?? targetLang })
     }
-  }, [fullTextTranslated]) // eslint-disable-line react-hooks/exhaustive-deps -- only sync when translated text changes; article/mutate are refs to current data
+  }, [newTranslation]) // eslint-disable-line react-hooks/exhaustive-deps -- once per translation; article/mutate are refs to current data
 
   useEffect(() => {
-    if (summary && article && article.summary !== summary) {
-      void mutate({ ...article, summary }, false)
+    if (newSummary && article) {
+      void mutate({ ...article, summary: newSummary.text })
     }
-  }, [summary]) // eslint-disable-line react-hooks/exhaustive-deps -- only sync when summary changes; article/mutate are refs to current data
+  }, [newSummary]) // eslint-disable-line react-hooks/exhaustive-deps -- once per summary; article/mutate are refs to current data
 
   // Record article read on mount
   const viewedRef = useRef<number | null>(null)

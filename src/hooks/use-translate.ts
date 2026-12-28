@@ -18,9 +18,9 @@ export function useTranslate(
 ) {
   const [selectedMode, setSelectedMode] = useState<ViewMode>('original')
   const [fullTextTranslated, setFullTextTranslated] = useState<string | null>(null)
-  // The language of the translation made here, from the response: the target language known to the page
-  // can be out of date
-  const [newTranslationLang, setNewTranslationLang] = useState<string | null>(null)
+  // The translation made here, as opposed to one that came with the article. The language is from the
+  // response: the target language known to the page can be out of date
+  const [newTranslation, setNewTranslation] = useState<{ text: string; lang: string | null } | null>(null)
   // The translation can go away after it was selected: the caller drops it as stale once the settings
   // arrive with another target language. Show the original then, not an empty body.
   const viewMode: ViewMode = fullTextTranslated ? selectedMode : 'original'
@@ -39,7 +39,7 @@ export function useTranslate(
       initializedRef.current = { id: article.id, targetLang }
       if (isNewArticle) {
         chosenByReaderRef.current = false
-        setNewTranslationLang(null)
+        setNewTranslation(null)
       }
       if (isNewArticle || (isNewTargetLang && !chosenByReaderRef.current)) {
         setSelectedMode(article.full_text_translated ? 'translated' : 'original')
@@ -60,10 +60,8 @@ export function useTranslate(
       // server translated into another language than this page expected
       chosenByReaderRef.current = true
       setSelectedMode('translated')
-      if (typeof lang === 'string') {
-        setNewTranslationLang(lang)
-        onTranslated?.(lang)
-      }
+      setNewTranslation({ text, lang: typeof lang === 'string' ? lang : null })
+      if (typeof lang === 'string') onTranslated?.(lang)
     },
   }), [onTranslated])
 
@@ -72,5 +70,5 @@ export function useTranslate(
 
   const handleTranslate = useCallback(() => run(), [run])
 
-  return { viewMode, setViewMode, translating, translatingText, fullTextTranslated, newTranslationLang, handleTranslate, translatingHtml, error }
+  return { viewMode, setViewMode, translating, translatingText, fullTextTranslated, newTranslation, handleTranslate, translatingHtml, error }
 }
