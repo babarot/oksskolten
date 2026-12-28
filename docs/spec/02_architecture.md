@@ -52,7 +52,7 @@ graph TD
 3. For each new article (semaphore: 5 concurrent):
    a. Fetch HTML → DOM parsing in Worker Thread (pre-clean → Readability → post-clean → Markdown)
    b. Extract OGP image & excerpt
-   c. Language detection (CJK / Cyrillic character ratio, local processing)
+   c. Language detection (kana / Han / Cyrillic character ratio, local processing)
    d. INSERT into SQLite (on failure: record last_error, retry next cycle)
 4. 3 or more consecutive feed failures → back off (1h, up to 4h). The feed is not disabled
 ```

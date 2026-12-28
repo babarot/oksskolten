@@ -64,7 +64,7 @@ Cron runs at 5-minute intervals (`*/5 * * * *`) and processes only feeds whose `
       - pre-clean -> Readability -> post-clean -> Markdown conversion (see pipeline details below)
       - Extract OGP image (og_image)
       - Generate 200-character preview (excerpt) — markdown syntax (images, links) stripped to plain text
-   b. If lang is NULL -> Local language detection via CJK / Cyrillic character ratio (no API required)
+   b. If lang is NULL -> Local language detection via kana / Han / Cyrillic character ratio (no API required)
    c. New articles: INSERT INTO articles / Retry: UPDATE articles
    d. New articles: fire-and-forget async similarity detection (see [83_feature_similarity.md](./83_feature_similarity.md))
    e. On successful processing: clear last_error = NULL
@@ -265,14 +265,22 @@ server/lib/cleaner/
 ```typescript
 function detectLanguage(fullText: string): string {
   const sample = fullText.slice(0, 1000)
-  const jaCount = (sample.match(/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/g) || []).length
-  if (jaCount / sample.length > 0.1) return 'ja'
+  const cjkCount = (sample.match(/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/g) || []).length
+  if (cjkCount / sample.length > 0.1) {
+    const kanaCount = (sample.match(/[\u3040-\u309F\u30A0-\u30FA\u30FC-\u30FF]/g) || []).length
+    const hanCount = (sample.match(/[\u4E00-\u9FFF]/g) || []).length
+    return kanaCount / (kanaCount + hanCount) < 0.1 ? 'zh' : 'ja'
+  }
   const cyrCount = (sample.match(/[\u0400-\u04FF]/g) || []).length
   return cyrCount / sample.length > 0.3 ? 'ru' : 'en'
 }
 ```
 
-If the ratio of CJK characters (hiragana, katakana, kanji) in the first 1000 characters exceeds 10%, the language is `ja`. Otherwise, if the ratio of Cyrillic characters exceeds 30%, it is `ru`; if not, `en`. No API calls required, zero cost.
+If the ratio of CJK characters (hiragana, katakana, Han characters) in the first 1000 characters exceeds 10%, the language is `ja` or `zh`: `zh`, for both simplified and traditional Chinese, when kana makes up less than 10% of the kana and Han characters, and `ja` otherwise. The middle dot (U+30FB) does not count as kana here, since Chinese text can use it too. Text of Han characters only is always `zh`, so a short Japanese fragment without kana is too. Otherwise, if the ratio of Cyrillic characters exceeds 30%, it is `ru`; if not, `en`. No API calls required, zero cost.
+
+The language is detected once, when the article is stored. It is detected again only when the body of a stored article that was too short is replaced with the RSS content.
+
+Earlier versions stored Chinese articles as `ja`. The first start after the update detects the language of the stored `ja` articles that have a body again and changes the Chinese ones to `zh` (`runMigrations()` in `server/db/connection.ts`). The server does not answer until this is done. It is not done for remote databases.
 
 ### AI API Calls (On-Demand)
 

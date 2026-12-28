@@ -97,6 +97,57 @@ describe('detectLanguage', () => {
   it('detects katakana-heavy text as Japanese', () => {
     expect(detectLanguage('プログラミングのテストケースをチェックする')).toBe('ja')
   })
+
+  it('returns "zh" for simplified Chinese text', () => {
+    expect(detectLanguage('这是一篇关于人工智能的文章，介绍了最近的研究成果和未来的发展方向。')).toBe('zh')
+  })
+
+  it('returns "zh" for traditional Chinese text', () => {
+    expect(detectLanguage('這是一篇關於人工智慧的文章，介紹了最近的研究成果和未來的發展方向。')).toBe('zh')
+  })
+
+  it('returns "zh" for Chinese text that quotes a few Japanese words', () => {
+    const text = '日本辞典出版商三省堂编辑选择的年度词是「ギュられる」。这个词来自网络用语，意思是被紧紧拥抱，最近在年轻人之间非常流行，许多媒体都报道了这个消息，也引起了广泛的讨论。'
+    expect(detectLanguage(text)).toBe('zh')
+  })
+
+  it('does not count the middle dot as kana', () => {
+    expect(detectLanguage('列夫・托尔斯泰和费奥多尔・陀思妥耶夫斯基')).toBe('zh')
+  })
+
+  it('returns "ja" for Chinese text that opens with a long Japanese quote', () => {
+    const text = 'これはとても長い日本語の引用で、記事の最初に置かれています。' + '这是一篇介绍日本文学的文章。'.repeat(5)
+    expect(detectLanguage(text)).toBe('ja')
+  })
+
+  it('returns "ja" for Japanese text that quotes Chinese', () => {
+    const text = '論語の「學而時習之、不亦説乎。有朋自遠方來、不亦樂乎」という一節は、学ぶことの喜びについて述べたものです。'
+    expect(detectLanguage(text)).toBe('ja')
+  })
+
+  it('returns "ja" for a list of names and titles with little kana', () => {
+    const text = '人事異動（四月一日付）代表取締役社長 山田太郎、常務執行役員 鈴木一郎、経理部長 佐藤花子。いずれも定時株主総会で正式に決定する。'
+    expect(detectLanguage(text)).toBe('ja')
+  })
+
+  it('returns "zh" for text of kanji only, which cannot be told from Chinese', () => {
+    expect(detectLanguage('注目記事')).toBe('zh')
+  })
+
+  it('returns "ja" when kana is 10% of kana and kanji, and "zh" just below', () => {
+    expect(detectLanguage('の'.repeat(10) + '漢'.repeat(90))).toBe('ja')
+    expect(detectLanguage('の'.repeat(9) + '漢'.repeat(91))).toBe('zh')
+  })
+
+  it('tells Japanese and Chinese apart in text that is mostly code', () => {
+    const code = 'const x = 1;\n'.repeat(10)
+    expect(detectLanguage('次のコードを実行すると、結果が表示されます。設定も確認してください。' + code)).toBe('ja')
+    expect(detectLanguage('运行下面的代码，就可以看到结果。请同时检查相关的配置文件是否正确。' + code)).toBe('zh')
+  })
+
+  it('returns "en" for Chinese text below the 10% CJK ratio', () => {
+    expect(detectLanguage('漢'.repeat(10) + 'a'.repeat(90))).toBe('en')
+  })
 })
 
 // ---------------------------------------------------------------------------

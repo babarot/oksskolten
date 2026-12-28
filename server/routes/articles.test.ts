@@ -244,6 +244,22 @@ describe('POST /api/articles/:id/translate', () => {
     expect(res.json().error).toMatch(/already in en/)
   })
 
+  it('translates a Chinese article into Japanese, and rejects it when the target is Chinese', async () => {
+    const feed = seedFeed()
+    const artId = seedArticle(feed.id, { full_text: '这是一篇中文文章', lang: 'zh' })
+    const translate = () => app.inject({ method: 'POST', url: `/api/articles/${artId}/translate`, headers: json, payload: {} })
+
+    upsertSetting('translate.target_lang', 'zh')
+    const rejected = await translate()
+    expect(rejected.statusCode).toBe(400)
+    expect(rejected.json().error).toBe('Article is already in zh')
+
+    upsertSetting('translate.target_lang', 'ja')
+    const translated = await translate()
+    expect(translated.statusCode).toBe(200)
+    expect(translated.json().translated_lang).toBe('ja')
+  })
+
   it('returns 400 when no full_text', async () => {
     const feed = seedFeed()
     const artId = seedArticle(feed.id, { full_text: null })

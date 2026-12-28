@@ -125,7 +125,7 @@ CREATE TABLE articles (
   title           TEXT NOT NULL,
   url             TEXT NOT NULL UNIQUE,
   published_at    TEXT,                               -- Normalized to ISO 8601
-  lang            TEXT,                               -- Detected language: "ja" / "ru" / "en"
+  lang            TEXT,                               -- Detected language: "ja" / "zh" / "ru" / "en"
   full_text       TEXT,                               -- Original Markdown from Readability
   full_text_translated TEXT,                          -- Translation of full_text
   translated_lang TEXT,                               -- Language of full_text_translated

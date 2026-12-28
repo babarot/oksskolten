@@ -434,6 +434,17 @@ describe('translate_article', () => {
       expect(getArticleById(id)?.translated_lang).toBe('ja')
     })
 
+    it('translates a Chinese article, and rejects it when the target is Chinese', async () => {
+      const feed = seedFeed()
+      const id = seedArticle(feed.id, { full_text: '这是一篇中文文章', lang: 'zh' })
+
+      upsertSetting('translate.target_lang', 'zh')
+      expect(JSON.parse(await executeTool('translate_article', { article_id: id })).error).toBe('Article is already in zh')
+
+      upsertSetting('translate.target_lang', 'ja')
+      expect(JSON.parse(await executeTool('translate_article', { article_id: id })).full_text_translated).toBe('モック翻訳テキスト')
+    })
+
     it('translates an article written in the UI language', async () => {
       const feed = seedFeed()
       const id = seedArticle(feed.id, { full_text: 'English text', lang: 'en' })

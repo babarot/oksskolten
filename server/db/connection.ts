@@ -6,6 +6,7 @@ import { logger } from '../logger.js'
 import { dataPath } from '../paths.js'
 import { findProjectRoot } from '../paths.js'
 import { normalizeUrl } from '../../shared/url.js'
+import { detectLanguage } from '../lib/detect-language.js'
 
 const log = logger.child('db')
 
@@ -221,5 +222,44 @@ export function runMigrations() {
     tx()
     db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(URL_NORM)
     log.info(`Migration ${URL_NORM}: deduped ${drop.length} row(s), kept ${keep.size} canonical URL(s)`)
+  }
+
+  // TS data migration: Chinese articles used to be stored as Japanese. Detects the language of the
+  // articles stored as 'ja' again and changes those that are Chinese. Only `lang` is written.
+  //
+  // It reads page by page, and only the part of the body that detectLanguage() looks at, so that a large
+  // database does not have to fit in memory. The changes and the mark in _migrations are written in one
+  // transaction: when the process stops midway, nothing is written and the next start begins again.
+  const DETECT_ZH = 'detect_chinese_v1'
+  if (!applied.has(DETECT_ZH) && !remote) {
+    const startedAt = Date.now()
+    const { total } = db.prepare(
+      "SELECT COUNT(*) AS total FROM active_articles WHERE lang = 'ja' AND full_text IS NOT NULL"
+    ).get() as { total: number }
+    log.info(`Migration ${DETECT_ZH}: checking ${total} article(s) stored as Japanese`)
+
+    const readPage = db.prepare(`
+      SELECT id, substr(full_text, 1, 1000) AS head
+      FROM active_articles
+      WHERE lang = 'ja' AND full_text IS NOT NULL AND id > ?
+      ORDER BY id LIMIT 500
+    `)
+    const chinese: number[] = []
+    let lastId = 0
+    for (;;) {
+      const page = readPage.all(lastId) as { id: number; head: string }[]
+      if (page.length === 0) break
+      for (const row of page) {
+        if (detectLanguage(row.head) === 'zh') chinese.push(row.id)
+      }
+      lastId = page[page.length - 1].id
+    }
+
+    const update = db.prepare("UPDATE articles SET lang = 'zh' WHERE id = ?")
+    db.transaction(() => {
+      for (const id of chinese) update.run(id)
+      db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(DETECT_ZH)
+    })()
+    log.info(`Migration ${DETECT_ZH}: changed ${chinese.length} of ${total} article(s) to Chinese in ${Date.now() - startedAt} ms`)
   }
 }
