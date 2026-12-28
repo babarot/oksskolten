@@ -307,6 +307,35 @@ function feedsmithText(val: unknown): string | undefined {
   return undefined
 }
 
+/**
+ * Whether the text is a complete, valid feed that has no articles.
+ * feedsmith also reads feeds that were cut off or lack a namespace, so its
+ * answer alone does not tell an empty feed from a broken one.
+ */
+async function isEmptyFeed(text: string): Promise<boolean> {
+  const source = text.trim()
+  let format: string
+  try {
+    const { parseFeed } = await import('feedsmith')
+    format = parseFeed(source).format
+  } catch {
+    return false
+  }
+
+  if (format === 'json') {
+    const { version, items } = JSON.parse(source) as { version?: unknown; items?: unknown }
+    return /^https?:\/\/jsonfeed\.org\/version\//.test(String(version)) && Array.isArray(items) && items.length === 0
+  }
+
+  const { XMLValidator } = await import('fast-xml-parser')
+  if (XMLValidator.validate(source) !== true) return false
+  const markup = source.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+  // Articles that the parsers could not read are not an empty feed
+  if (/<(?:[\w.-]+:)?(?:item|entry)[\s/>]/i.test(markup)) return false
+  return format !== 'atom' || /["']http:\/\/(?:www\.w3\.org\/2005\/Atom|purl\.org\/atom\/ns#)["']/.test(markup)
+}
+
+/** Returns no items for a valid feed without articles. Throws for anything that is not a feed. */
 async function parseRssXml(xml: string): Promise<RssItem[]> {
   // Try feedsmith first
   try {
@@ -426,6 +455,8 @@ async function parseRssXml(xml: string): Promise<RssItem[]> {
       }))
       .filter((item: RssItem) => item.url)
   }
+
+  if (await isEmptyFeed(xml)) return []
 
   throw new Error('Could not parse RSS/Atom feed')
 }
@@ -594,22 +625,10 @@ export async function discoverRssUrl(blogUrl: string, callbacks?: DiscoverCallba
             rssUrl = candidateUrl
             break
           }
-          // Try parsing body as RSS (works if extractXmlFromBrowserViewer succeeded)
-          const items = await parseRssXml(flare.body)
-          if (items.length > 0) {
-            rssUrl = candidateUrl
-            break
-          }
-          // Try HTML-decoding body and parsing (Chromium wraps XML in HTML with encoded entities)
-          if (flare.body.includes('&lt;rss') || flare.body.includes('&lt;feed')) {
-            const decoded = flare.body
-              .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-            const decodedItems = await parseRssXml(decoded)
-            if (decodedItems.length > 0) {
-              rssUrl = candidateUrl
-              break
-            }
-          }
+          // What parses is a feed, also when it has no articles yet. Anything else throws
+          await parseRssXml(flare.body)
+          rssUrl = candidateUrl
+          break
         } catch {
           // FlareSolverr probe failed, try next
         }

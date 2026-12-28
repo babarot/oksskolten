@@ -50,6 +50,7 @@ Cron runs at 5-minute intervals (`*/5 * * * *`) and processes only feeds whose `
        (Supports RSS 2.0 / Atom 1.0 / RSS 1.0 (RDF))
        See "RSS Parsing and URL Extraction Flow" below for parsing and URL extraction details
        Relative article links are resolved against the URL the feed was served from
+       A valid feed without articles is a success with 0 articles, not a failure
    2f. Remove URL tracking parameters (Miniflux method)
        - After parsing and before duplicate checking, strip 60+ tracking parameters from all article URLs
        - Targets: utm_*, mtm_*, fbclid, gclid, msclkid, twclid, mc_cid, _hsenc, etc.
@@ -106,7 +107,12 @@ flowchart TD
     AtomCheckId -- Yes --> UseAtomId["URL = entry.id"]
     AtomCheckId -- No --> SkipAtom["⛔ Skip"]
     FXPFormat -- "RSS 1.0<br/>(RDF)" --> RDF["URL = item.link<br/>?? item.@rdf:about"]
+    FXPFormat -- "no items" --> Empty{"Complete, valid feed<br/>without articles?"}
+    Empty -- Yes --> Zero["Success with 0 articles"]
+    Empty -- No --> Fail["Failure:<br/>Could not parse RSS/Atom feed"]
 ```
+
+**Feeds without articles**: A valid RSS 2.0, Atom, RSS 1.0 (RDF) or JSON Feed that only lacks articles is a success ([ADR-010](../adr/010-an-empty-feed-is-a-success-only-when-it-is-known-to-be-one.md)). Without articles, the text has to show that it is a feed: the XML is well-formed (not cut off) and contains no `item` or `entry` element, Atom has its namespace, and a JSON Feed has its `version` and an empty `items` array. An HTML page, an empty body or any other document is a failure. A feed whose articles were all skipped for lack of a URL is a success with 0 articles as well. A CssSelectorBridge feed with 0 articles is not accepted as is: the page is scraped via FlareSolverr first, and the fetch fails when that finds nothing either.
 
 **Note**: Summarization (Haiku) and translation (Sonnet) are not executed during Cron. They are invoked on-demand when the user opens an article (`POST /api/articles/:id/summarize`, `POST /api/articles/:id/translate`).
 

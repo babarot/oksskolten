@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupTestDb } from './__tests__/helpers/testDb.js'
-import { createFeed, insertArticle, getArticleByUrl, getFeedById, upsertSetting } from './db.js'
+import { createFeed, insertArticle, getArticleByUrl, getFeedById, updateFeedError, upsertSetting } from './db.js'
 import type { Feed } from './db.js'
+import type { FetchProgressEvent } from './fetcher/progress.js'
 
 // --- Anthropic mock ---
 
@@ -650,6 +651,23 @@ describe('fetchSingleFeed', () => {
     const updatedFeed = getFeedById(feed.id)
     expect(updatedFeed!.last_error).toContain('HTTP 500')
     expect(updatedFeed!.error_count).toBe(1)
+  })
+
+  it('treats a feed without articles as a success and clears an earlier error', async () => {
+    const feed = seedFeed()
+    updateFeedError(feed.id, 'Could not parse RSS/Atom feed')
+    mockFetch.mockImplementation(() =>
+      Promise.resolve(mockResponse(rss20Xml('Empty', []), { headers: { 'content-type': 'application/rss+xml' } })))
+    const events: FetchProgressEvent[] = []
+
+    await fetchSingleFeed(getFeedById(feed.id)!, event => events.push(event))
+
+    expect(events).toEqual([{ type: 'feed-complete', feed_id: feed.id }])
+    const updated = getFeedById(feed.id)!
+    expect(updated.last_error).toBeNull()
+    expect(updated.error_count).toBe(0)
+    expect(updated.check_interval).toBe(4 * 60 * 60)
+    expect(updated.next_check_at).not.toBeNull()
   })
 
   it('fetches all new articles without per-feed limit', { timeout: 15000 }, async () => {
