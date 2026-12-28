@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupTestDb } from '../__tests__/helpers/testDb.js'
 import { buildApp } from '../__tests__/helpers/buildApp.js'
-import { createFeed } from '../db.js'
+import { createFeed, getFeedById } from '../db.js'
 import { BlockedUrlError } from '../fetcher/ssrf.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -459,8 +459,51 @@ describe('POST /api/feeds/:id/re-detect', () => {
 
     expect(parseSSE(res.body).at(-1)).toEqual({ type: 'error', error: 'Blocked URL: private IP 192.168.1.2' })
     expect(mockQueryRssBridge).not.toHaveBeenCalled()
-    const { getFeedById } = await import('../db.js')
     expect(getFeedById(feed.id)?.rss_url).toBe('http://192.168.1.2/feed')
+  })
+
+  it.each([
+    ['rss_url', { rss_url: 'https://example.com/feed', rss_bridge_url: null }],
+    ['rss_bridge_url', { rss_url: null, rss_bridge_url: 'http://rss-bridge/?action=display&bridge=CssSelectorBridge' }],
+  ])('keeps the saved %s when nothing is found', async (_field, saved) => {
+    const feed = seedFeed(saved)
+
+    const res = await app.inject({ method: 'POST', url: `/api/feeds/${feed.id}/re-detect` })
+
+    // The event reports what was detected, not what stays saved
+    expect(parseSSE(res.body).at(-1)).toEqual({ type: 'done', rss_url: null, rss_bridge_url: null })
+    expect(getFeedById(feed.id)).toMatchObject(saved)
+  })
+
+  it('keeps the saved URL when discovery fails', async () => {
+    const feed = seedFeed({ rss_url: 'https://example.com/feed' })
+    mockDiscoverRssUrl.mockRejectedValue(new Error('network'))
+
+    await app.inject({ method: 'POST', url: `/api/feeds/${feed.id}/re-detect` })
+
+    expect(getFeedById(feed.id)?.rss_url).toBe('https://example.com/feed')
+  })
+
+  it('clears a saved URL that can never be fetched when nothing is found', async () => {
+    // Saved from findfeed before v0.7.2, relative to RSS Bridge
+    const feed = seedFeed({ rss_bridge_url: '?action=display&bridge=AssociatedPressNewsBridge&format=Atom' })
+
+    await app.inject({ method: 'POST', url: `/api/feeds/${feed.id}/re-detect` })
+
+    expect(getFeedById(feed.id)).toMatchObject({ rss_url: null, rss_bridge_url: null })
+  })
+
+  it.each([
+    ['an RSS feed', 'https://example.com/new', null],
+    ['an RSS Bridge feed', null, 'http://rss-bridge/?new'],
+  ])('replaces both saved URLs when %s is found', async (_what, rssUrl, bridgeUrl) => {
+    const feed = seedFeed({ rss_url: 'https://example.com/old', rss_bridge_url: 'http://rss-bridge/?old' })
+    mockDiscoverRssUrl.mockResolvedValue({ rssUrl, title: null })
+    mockQueryRssBridge.mockResolvedValue(bridgeUrl)
+
+    await app.inject({ method: 'POST', url: `/api/feeds/${feed.id}/re-detect` })
+
+    expect(getFeedById(feed.id)).toMatchObject({ rss_url: rssUrl, rss_bridge_url: bridgeUrl })
   })
 
   it('returns 404 for non-existent feed', async () => {

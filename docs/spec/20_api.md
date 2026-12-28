@@ -793,6 +793,31 @@ An article whose page cannot be fetched does not make the fetch fail.
 Returns `404` if the feed does not exist or is disabled.
 
 
+**POST /api/feeds/:id/re-detect** — Detect the feed's source again (SSE)
+
+Runs the same three steps as `POST /api/feeds`, on the feed's `url`, and stops at the first that finds a feed:
+
+```
+data: {"type":"stage","stage":"discovery"}
+data: {"type":"stage-done","stage":"discovery","found":false}
+data: {"type":"stage","stage":"bridge"}
+data: {"type":"stage-done","stage":"bridge","found":true}
+data: {"type":"done","rss_url":null,"rss_bridge_url":"http://rss-bridge/?..."}
+```
+
+Stage names: `discovery`, `bridge`, `bridge-llm`
+
+| Result | Saved URLs | Last event |
+|---|---|---|
+| Found | `rss_url` and `rss_bridge_url` are both replaced, and the feed is fetched in the background | `done` with the detected URL |
+| Nothing found | Kept, except one that is not an absolute URL: it can never be fetched and is cleared | `done` with both `null`: it reports what was detected, not what is saved |
+| Refused URL | Kept | `error` (`Blocked URL: ...`) |
+
+Nothing found does not mean that the saved URL is wrong: the site or RSS Bridge may be down for the moment. See [ADR-012](../adr/012-finding-no-feed-does-not-remove-the-saved-one.md).
+
+Returns `404` if the feed does not exist.
+
+
 **GET /api/feeds/:id/fetch-progress** — Feed fetch progress (SSE)
 
 Returns the progress of a fetch started elsewhere, such as the one after feed addition, with the same events as `POST /api/feeds/:id/fetch`. Supports late connections (replays current state). When the fetch has ended, or none is running, the stream ends at once with `feed-complete`.

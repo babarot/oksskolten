@@ -88,6 +88,10 @@ Right-click → Re-detect RSS (`POST /api/feeds/:id/re-detect`) fetches only whe
 | Nothing detected | `No RSS feed detected` (error) |
 | `error` event, or the request failed | `RSS re-detection failed` (error) |
 
+When nothing is detected, the feed keeps its saved URL unless that can never be fetched (see `POST /api/feeds/:id/re-detect` in [API](./20_api.md)), so its next scheduled fetch goes on as before.
+
+A feed without articles whose fetch failed shows the error in place of the list, for some errors with a Re-detect RSS button. That button shows the same `No RSS feed detected` toast, and then fetches in either case: the saved URL may work again.
+
 Pull-to-refresh calls `startFeedFetch(feedId)` on individual feed pages to fetch from the RSS source. On aggregate pages (Inbox, etc.) and Clips, it only performs SWR `mutate()` as before.
 
 **New articles after a fetch**: When a feed fetch ends, however it was started (sidebar, category, multi-selection, pull-to-refresh, after adding a feed), the new articles are added to the feed, category and Inbox lists: at once to the open one, and to the others when they are opened again. Articles already in the list stay, including those read since an unread list was loaded, and the scroll position and the selected article are kept. At the top of the list, the new articles appear above. With auto-mark-read, an article added above the screen is marked as read only after it has been scrolled into view and past. See [ADR-007](../adr/007-articles-from-a-fetch-are-added-to-the-list-not-loaded-in-its-place.md).

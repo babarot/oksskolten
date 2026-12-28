@@ -331,20 +331,29 @@ export async function feedRoutes(api: FastifyInstance): Promise<void> {
         sse.send({ type: 'stage-done', stage: 'bridge-llm', found: !!rssBridgeUrl })
       }
 
-      // Update feed with new URLs
-      updateFeed(params.id, {
-        rss_url: rssUrl,
-        rss_bridge_url: rssBridgeUrl,
-      })
+      if (rssUrl || rssBridgeUrl) {
+        const refreshedFeed = updateFeed(params.id, {
+          rss_url: rssUrl,
+          rss_bridge_url: rssBridgeUrl,
+        })
 
-      // Fire-and-forget: fetch articles with updated config
-      const refreshedFeed = getFeedById(params.id)
-      if (refreshedFeed && (rssUrl || rssBridgeUrl)) {
-        fetchSingleFeed(refreshedFeed).catch(err => {
-          log.error(`Re-detect fetch for ${refreshedFeed.name} failed:`, err)
+        // Fire-and-forget: fetch articles with updated config
+        if (refreshedFeed) {
+          fetchSingleFeed(refreshedFeed).catch(err => {
+            log.error(`Re-detect fetch for ${refreshedFeed.name} failed:`, err)
+          })
+        }
+      } else {
+        // The site or RSS Bridge may only be down for now, so a URL that can be fetched stays (ADR-012).
+        // Read again: detection takes long enough for the feed to have been edited meanwhile.
+        const current = getFeedById(params.id)
+        updateFeed(params.id, {
+          ...(current?.rss_url && !URL.canParse(current.rss_url) && { rss_url: null }),
+          ...(current?.rss_bridge_url && !URL.canParse(current.rss_bridge_url) && { rss_bridge_url: null }),
         })
       }
 
+      // What was detected, not what is saved now
       sse.send({ type: 'done', rss_url: rssUrl, rss_bridge_url: rssBridgeUrl })
       sse.end()
     },

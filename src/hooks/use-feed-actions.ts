@@ -127,7 +127,7 @@ export function useFeedActions({
     } catch {
       outcome = 'error'
     }
-    // Also when nothing was found: the server then clears the feed's saved URLs
+    // Also when nothing was found: the server then clears a saved URL that can never be fetched
     void mutateFeeds()
     if (outcome !== 'found') {
       onReDetectFailed?.({ name: feed.name, reason: outcome })
