@@ -4,7 +4,7 @@ import { encodeArticleCursor, type ArticleCursor } from '../../shared/article-cu
 import type { Article, ArticleListItem, ArticleDetail } from './types.js'
 import type { MeiliArticleDoc } from '../search/client.js'
 import { syncArticleToSearch, deleteArticleFromSearch, deleteArticlesFromSearch, syncArticleScoreToSearch, syncArticleFiltersToSearch } from '../search/sync.js'
-import { RETRY_MAX_ATTEMPTS, RETRY_BATCH_LIMIT } from '../fetcher/util.js'
+import { RETRY_MAX_ATTEMPTS, RETRY_BATCH_LIMIT, normalizeDate } from '../fetcher/util.js'
 import { deleteArticleImages } from '../fetcher/article-images.js'
 import { logger } from '../logger.js'
 
@@ -642,6 +642,11 @@ export function getArticlesByIds(
 
 // --- Search queries ---
 
+function normalizePublishedAtBoundary(value: string): string {
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value
+  return normalizeDate(value) ?? value
+}
+
 export function searchArticles(opts: {
   query?: string
   feed_id?: number
@@ -676,11 +681,11 @@ export function searchArticles(opts: {
   }
   if (opts.since) {
     conditions.push('a.published_at >= @since')
-    params.since = opts.since
+    params.since = normalizePublishedAtBoundary(opts.since)
   }
   if (opts.until) {
     conditions.push('a.published_at <= @until')
-    params.until = opts.until
+    params.until = normalizePublishedAtBoundary(opts.until)
   }
 
   const hasQuery = !!opts.query
@@ -739,11 +744,11 @@ export function getReadingStats(opts?: {
 
   if (opts?.since) {
     conditions.push('a.published_at >= @since')
-    params.since = opts.since
+    params.since = normalizePublishedAtBoundary(opts.since)
   }
   if (opts?.until) {
     conditions.push('a.published_at <= @until')
-    params.until = opts.until
+    params.until = normalizePublishedAtBoundary(opts.until)
   }
 
   const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : ''

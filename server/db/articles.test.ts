@@ -139,6 +139,16 @@ describe('searchArticles', () => {
     expect(results[0].url).toBe('https://example.com/new')
   })
 
+  it('searches by instant when the date range has a UTC offset', () => {
+    const feed = seedFeed()
+    const id = seedArticle(feed.id, { published_at: '2026-12-20T03:15:00.000Z' })
+    const results = searchArticles({
+      since: '2026-12-20T09:00:00+09:00',
+      until: '2026-12-19T23:00:00-05:00',
+    })
+    expect(results.map(article => article.id)).toEqual([id])
+  })
+
   it('respects limit', () => {
     const feed = seedFeed()
     for (let i = 0; i < 5; i++) {
@@ -353,6 +363,14 @@ describe('getReadingStats', () => {
     seedArticle(feed.id, { url: 'https://example.com/new', published_at: '2025-06-01T00:00:00Z' })
 
     const stats = getReadingStats({ since: '2025-01-01', until: '2025-12-31' })
+    expect(stats.total).toBe(1)
+  })
+
+  it('counts articles by instant when the cutoff has a UTC offset', () => {
+    const feed = seedFeed()
+    seedArticle(feed.id, { published_at: '2026-12-20T03:15:00.000Z' })
+    seedArticle(feed.id, { published_at: '2026-12-20T04:15:00.000Z' })
+    const stats = getReadingStats({ until: '2026-12-20T13:00:00+09:00' })
     expect(stats.total).toBe(1)
   })
 
