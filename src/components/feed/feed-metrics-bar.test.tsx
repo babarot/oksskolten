@@ -73,6 +73,21 @@ describe('FeedMetricsBar', () => {
     expect(container.textContent).toContain('today')
   })
 
+  it.each([
+    [330, -11, 'month'],
+    [359, -11, 'month'],
+    [360, -1, 'year'],
+    [362, -1, 'year'],
+    [364, -1, 'year'],
+    [365, -1, 'year'],
+    [730, -2, 'year'],
+  ] as const)('uses the correct age for a feed updated %i days ago', (days, amount, unit) => {
+    const date = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+    const { container } = render(<FeedMetricsBar feed={makeFeed({ latest_published_at: date })} />)
+    const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto', style: 'narrow' })
+    expect(container.textContent).toContain(rtf.format(amount, unit))
+  })
+
   it('shows inactive badge for old feeds', () => {
     const oldDate = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000).toISOString()
     const { container } = render(<FeedMetricsBar feed={makeFeed({ latest_published_at: oldDate })} />)
