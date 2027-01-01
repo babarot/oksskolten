@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.7.3](https://github.com/babarot/oksskolten/compare/v0.7.2...v0.7.3) - 2027-01-01
+
+### Bug fixes
+- Treat a valid feed without articles as a success by @babarot in https://github.com/babarot/oksskolten/pull/268
+- Detect Chinese articles as Chinese, not Japanese by @babarot in https://github.com/babarot/oksskolten/pull/270
+- Keep unread articles from being skipped while scrolling by @babarot in https://github.com/babarot/oksskolten/pull/271
+- Keep the feed URL when Re-detect RSS finds nothing by @babarot in https://github.com/babarot/oksskolten/pull/272
+- Respect a site's rate limit when fetching a feed by @babarot in https://github.com/babarot/oksskolten/pull/273
+- Avoid a zero-year age for feeds last updated 360 to 364 days ago by @monlex13 in https://github.com/babarot/oksskolten/pull/275
+- Use consistent cutoffs for article search and reading statistics by @monlex13 in https://github.com/babarot/oksskolten/pull/277
+
 ## [v0.7.2](https://github.com/babarot/oksskolten/compare/v0.7.1...v0.7.2) - 2026-12-28
 
 ### Bug fixes
