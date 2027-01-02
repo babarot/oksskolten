@@ -133,8 +133,10 @@ describe('offlineQueue', () => {
     it('stores article ids via IndexedDB', async () => {
       const { queueSeenIds } = await loadModule()
       await queueSeenIds([10, 20])
-      // The mock store should have 2 records after onupgradeneeded creates it
-      // We verify by calling flushOfflineQueue which reads them
+
+      const stored = mockIDB._stores['read-queue']
+      expect(stored).toHaveLength(2)
+      expect(stored.map(record => record.articleId)).toEqual([10, 20])
     })
   })
 

@@ -16,11 +16,18 @@ beforeEach(() => {
 
 describe('fetchViaFlareSolverr', () => {
   it('returns null when FLARESOLVERR_URL is not set', async () => {
+    vi.resetModules()
     vi.stubEnv('FLARESOLVERR_URL', '')
-    // Must re-import to pick up new env value
-    // Since FLARESOLVERR_URL is read at module load, we test via the already-loaded module
-    // The module reads FLARESOLVERR_URL at top level, so we need a different approach
-    // Let's test the exported function behavior instead
+    try {
+      const { fetchViaFlareSolverr } = await import('./flaresolverr.js')
+      const result = await fetchViaFlareSolverr('https://unique-url-unconfigured.com')
+
+      expect(result).toBeNull()
+      expect(mockFetch).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
   })
 
   it('sends POST request to FlareSolverr /v1 endpoint', async () => {
