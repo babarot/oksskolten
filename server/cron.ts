@@ -101,7 +101,11 @@ export function registerCronJobs(env: NodeJS.ProcessEnv = process.env): CronJobs
   }))
 
   // --- Search index rebuild ---
-  tasks.push(scheduleJob('0 */6 * * *', async () => {
+  // Default matches the original 6-hour interval. A large corpus can set
+  // SEARCH_REBUILD_SCHEDULE to e.g. '0 1 * * *' (daily at 1 AM); incremental
+  // syncs keep the live index current between rebuilds.
+  const SEARCH_REBUILD_SCHEDULE = env.SEARCH_REBUILD_SCHEDULE || '0 */6 * * *'
+  tasks.push(scheduleJob(SEARCH_REBUILD_SCHEDULE, async () => {
     log.info('[cron] Search index rebuild triggered')
     try {
       await rebuildSearchIndex()

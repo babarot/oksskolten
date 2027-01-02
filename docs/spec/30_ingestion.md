@@ -569,7 +569,7 @@ The rules do not apply to a request that goes straight to FlareSolverr (`require
 The Meilisearch full-text search index is rebuilt at the following times:
 
 - **On startup**: Async rebuild on first startup (with backoff retry: 0s -> 5s -> 15s -> 30s)
-- **Scheduled Cron**: Rebuild every 6 hours (`0 */6 * * *`)
+- **Scheduled Cron**: Rebuild every 6 hours (`0 */6 * * *`), or on `SEARCH_REBUILD_SCHEDULE` when that is set. Each Meilisearch task waits up to `MEILI_TASK_TIMEOUT_MS` (default `300000`)
 - During rebuild, the API does not return `503`; instead, `GET /api/health` reports `searchReady: false`. The search endpoint returns `503` when the index is not yet built
 
 ### Score Recalculation

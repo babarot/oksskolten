@@ -51,9 +51,16 @@ describe('registerCronJobs', () => {
       SCORE_RECALC_SCHEDULE: '0 3 * * *',
       SHRINK_MEM_SCHEDULE: '*/15 * * * *',
       RETENTION_SCHEDULE: '0 5 * * *',
+      SEARCH_REBUILD_SCHEDULE: '0 1 * * *',
     })
     const schedules = mockSchedule.mock.calls.map((call) => (call as unknown[])[0])
-    expect(schedules).toEqual(['*/10 * * * *', '0 3 * * *', '*/15 * * * *', '0 */6 * * *', '0 5 * * *'])
+    expect(schedules).toEqual(['*/10 * * * *', '0 3 * * *', '*/15 * * * *', '0 1 * * *', '0 5 * * *'])
+  })
+
+  it('rebuilds the search index every 6 hours when SEARCH_REBUILD_SCHEDULE is not set', () => {
+    registerCronJobs({})
+    const schedules = mockSchedule.mock.calls.map((call) => (call as unknown[])[0])
+    expect(schedules).toContain('0 */6 * * *')
   })
 
   it('recovers runs missed while the event loop was busy', () => {

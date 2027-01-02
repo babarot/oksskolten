@@ -50,8 +50,19 @@ const BATCH_SIZE = 1000
 // can keep a task waiting several minutes before it starts. The previous
 // 60-second client wait timed out long before the task was even picked up,
 // even when the server-side task itself succeeded. 5 minutes accommodates
-// typical queue depth at ~10k articles; revisit if dataset grows further.
-const MEILI_TASK_TIMEOUT_MS = 300_000
+// typical queue depth at ~10k articles. A larger corpus, slower storage, or a
+// memory-capped Meilisearch can set MEILI_TASK_TIMEOUT_MS higher; a missing
+// or non-positive value keeps the 5-minute default.
+const DEFAULT_MEILI_TASK_TIMEOUT_MS = 300_000
+
+export function meiliTaskTimeoutMs(raw: string | undefined = process.env.MEILI_TASK_TIMEOUT_MS): number {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_MEILI_TASK_TIMEOUT_MS
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed <= 0) return DEFAULT_MEILI_TASK_TIMEOUT_MS
+  return parsed
+}
+
+const MEILI_TASK_TIMEOUT_MS = meiliTaskTimeoutMs()
 
 export async function rebuildSearchIndex(): Promise<void> {
   if (rebuilding) {
