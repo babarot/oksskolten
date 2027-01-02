@@ -97,6 +97,8 @@ All containers are connected via an `internal` bridge network. No ports are expo
 | `SCORE_RECALC_SCHEDULE` | Score recalculation cron expression | | Default `*/5 * * * *` |
 | `SHRINK_MEM_SCHEDULE` | SQLite memory shrink and WAL checkpoint cron expression | | Default `*/5 * * * *` |
 | `RETENTION_SCHEDULE` | Retention purge cron expression | | Default `0 4 * * *`. Runs only when retention is enabled in settings |
+| `SEARCH_REBUILD_SCHEDULE` | Full search-index rebuild cron expression | | Default `0 */6 * * *` (every 6 hours). Incremental syncs keep the live index current between rebuilds |
+| `MEILI_TASK_TIMEOUT_MS` | Client wait for each Meilisearch task, in milliseconds | | Default `300000`. A missing, empty, or non-positive value keeps the default |
 | `RETRY_MAX_ATTEMPTS` | Max retries of a failed article fetch | | Default `5` |
 | `RETRY_BATCH_LIMIT` | Failed articles retried per fetch run | | Default `3` |
 | `LOG_LEVEL` | Pino log level | | Default `info` |
